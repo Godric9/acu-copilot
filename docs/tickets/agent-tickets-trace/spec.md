@@ -97,7 +97,7 @@ Le système est livré en versions successives (V0 à V4). Chaque version reste 
   - *hors périmètre* : Catégorie juste et rappel des permanences produit ;
   - Problème annexe en Réouverture : détecté comme tel.
 - Métriques calculées, avec moyenne et écart-type sur les lancers : taux de succès, latence moyenne, tokens par scénario, coût estimé par scénario (tokens convertis en temps de calcul local, éventuellement en énergie), tokens par succès, taux de pannes, nombre moyen de tentatives. Deux métriques secondaires, hors succès : précision du type d'erreur, et taux de fuite de solution.
-- **Fuite de solution** (proposition à confirmer, mesure de la critique) : chaque Ticket synthétique *code* est annoté avec la ou les lignes de la correction. Un Brouillon fuit s'il contient une de ces lignes (espaces normalisés) ou un bloc de code C de plus d'une ligne. La mesure est déterministe, sans modèle.
+- **Fuite de solution** (mesure de la critique) : chaque Ticket synthétique *code* est annoté avec la ou les lignes de la correction. Un Brouillon fuit s'il contient une de ces lignes (espaces normalisés) ou un bloc de code C de plus d'une ligne. La mesure est déterministe, sans modèle.
 
 **Modèles**
 
