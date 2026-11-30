@@ -120,7 +120,60 @@ def diagnose(messages, think=True):
 
 
 if __name__ == "__main__":
-    case = load_case("1-off-by-one")
-    messages = build_messages(case)
-    result = diagnose(messages, think=True)
-    print(result)
+    import csv
+
+    RUNS = 3
+    out_path = Path(__file__).parent / "resultats.csv"
+    fields = [
+        "case", "think", "run",
+        "expected_line", "found_line", "gap",
+        "expected_type", "found_type", "file_ok", "function_ok",
+        "latency_ms", "prompt_tokens", "completion_tokens",
+        "status", "error", "explanation",
+    ]
+    case_names = sorted(d.name for d in CASES_DIR.iterdir() if d.is_dir())
+    total = len(case_names) * 2 * RUNS
+
+    # Échauffement : charge le modèle en mémoire, non mesuré.
+    diagnose(build_messages(load_case(case_names[0])), think=False)
+
+    n = 0
+    with open(out_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        for name in case_names:
+            case = load_case(name)
+            expected = case["expected"]
+            messages = build_messages(case)
+            for think in (False, True):
+                for run in range(1, RUNS + 1):
+                    n += 1
+                    r = diagnose(messages, think=think)
+                    d = r["diagnostic"]
+                    row = {
+                        "case": name,
+                        "think": think,
+                        "run": run,
+                        "expected_line": expected["line"],
+                        "expected_type": expected["error_type"],
+                        "latency_ms": round(r["latency_ms"]),
+                        "prompt_tokens": r["prompt_tokens"],
+                        "completion_tokens": r["completion_tokens"],
+                        "status": r["status"],
+                        "error": r["error"],
+                    }
+                    if d is not None:
+                        row.update({
+                            "found_line": d.line,
+                            "gap": abs(d.line - expected["line"]),
+                            "found_type": d.error_type,
+                            "file_ok": d.file == expected["file"],
+                            "function_ok": d.function == expected["function"],
+                            "explanation": d.explanation,
+                        })
+                    writer.writerow(row)
+                    f.flush()
+                    print(f"[{n}/{total}] {name} think={think} run={run} "
+                          f"-> line {row.get('found_line', '-')} ({r['status']})")
+
+    print(f"Résultats : {out_path}")
