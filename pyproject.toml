@@ -1,0 +1,8 @@
+[project]
+name = "acu-copilot"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "ollama>=0.6.3",
+    "pydantic>=2.14.4",
+]
