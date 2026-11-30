@@ -1,0 +1,12 @@
+<testsuites tests="6" failures="1">
+<testsuite tests="6" failures="1">
+<testcase classname="my_count.build.make.libstudent" name="so"/>
+<testcase classname="my_count.tests.count" name="count_char_basic" time="0.001"/>
+<testcase classname="my_count.tests.count" name="count_char_absent" time="0.001"/>
+<testcase classname="my_count.tests.count" name="count_char_null" time="0.002">
+<failure message="The test crashed." type="crash">tests/count.c: Received signal SIGSEGV (Segmentation fault) </failure>
+</testcase>
+<testcase classname="my_count.tests.count" name="count_vowels_basic" time="0.001"/>
+<testcase classname="my_count.tests.count" name="count_vowels_null" time="0.001"/>
+</testsuite>
+</testsuites>

@@ -1,0 +1,7 @@
+{
+  "fichier": "my_count.c",
+  "fonction": "my_count_char",
+  "ligne": 7,
+  "type_erreur": "null-non-verifie",
+  "correction": ["if (s == NULL)", "return -1;"]
+}

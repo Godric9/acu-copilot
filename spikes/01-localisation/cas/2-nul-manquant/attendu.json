@@ -1,0 +1,7 @@
+{
+  "fichier": "my_strcat.c",
+  "fonction": "my_strcpy",
+  "ligne": 21,
+  "type_erreur": "nul-manquant",
+  "correction": ["dest[i] = '\\0';"]
+}

@@ -1,0 +1,15 @@
+<testsuites tests="5" failures="3">
+<testsuite tests="5" failures="3">
+<testcase classname="my_strcat.build.make.libstudent" name="so"/>
+<testcase classname="my_strcat.tests.str" name="copy_word" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/str.c:14: Expected: `abc`, Got: `abcXXXXXXXXXXXX` </failure>
+</testcase>
+<testcase classname="my_strcat.tests.str" name="copy_empty" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/str.c:27: Expected: ``, Got: `XXXXXXXXXXXXXXX` </failure>
+</testcase>
+<testcase classname="my_strcat.tests.str" name="cat_simple" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/str.c:35: Expected: `abcd`, Got: `abcdXXXXXXXXXXX` </failure>
+</testcase>
+<testcase classname="my_strcat.tests.str" name="cat_empty_src" time="0.001"/>
+</testsuite>
+</testsuites>
