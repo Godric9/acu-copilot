@@ -1,7 +1,10 @@
 {
-  "fichier": "my_count.c",
-  "fonction": "my_count_char",
-  "ligne": 7,
-  "type_erreur": "null-non-verifie",
-  "correction": ["if (s == NULL)", "return -1;"]
+  "file": "my_count.c",
+  "function": "my_count_char",
+  "line": 7,
+  "error_type": "unchecked-null",
+  "fix": [
+    "if (s == NULL)",
+    "return -1;"
+  ]
 }

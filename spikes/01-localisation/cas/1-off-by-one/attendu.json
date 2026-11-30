@@ -1,7 +1,9 @@
 {
-  "fichier": "my_strrev.c",
-  "fonction": "my_strrev",
-  "ligne": 18,
-  "type_erreur": "off-by-one",
-  "correction": ["size_t j = len - 1 - i;"]
+  "file": "my_strrev.c",
+  "function": "my_strrev",
+  "line": 18,
+  "error_type": "off-by-one",
+  "fix": [
+    "size_t j = len - 1 - i;"
+  ]
 }

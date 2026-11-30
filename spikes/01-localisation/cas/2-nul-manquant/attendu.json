@@ -1,7 +1,9 @@
 {
-  "fichier": "my_strcat.c",
-  "fonction": "my_strcpy",
-  "ligne": 21,
-  "type_erreur": "nul-manquant",
-  "correction": ["dest[i] = '\\0';"]
+  "file": "my_strcat.c",
+  "function": "my_strcpy",
+  "line": 21,
+  "error_type": "missing-nul-terminator",
+  "fix": [
+    "dest[i] = '\\0';"
+  ]
 }
