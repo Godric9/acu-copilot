@@ -1,5 +1,11 @@
 import json
 from pathlib import Path
+from time import time
+
+import ollama
+from pydantic import ValidationError
+
+from acu.schemas import Diagnostic
 
 CASES_DIR = Path(__file__).parent / "cas"
 
@@ -69,6 +75,52 @@ def build_messages(case):
     ]
 
 
+def diagnose(messages, think=True):
+    """
+    Diagnose the bug in the student's code based on the provided messages.
+
+    Args:
+        messages (list): A list of messages containing the system prompt and user input.
+        think (bool): If True, the assistant will provide a reasoning before giving the final answer.
+
+    Returns:
+        dict: A dictionary containing the diagnosis of the bug, including the file, function, line, error type, and explanation.
+    """
+    actual_time = time()
+    try:
+        response = ollama.chat(
+            model="qwen3:8b",
+            messages=messages,
+            think=think,
+            format=Diagnostic.model_json_schema(),
+        )
+        brut = response["message"]["content"]
+        diagnostic = Diagnostic.model_validate_json(brut)
+        status = "OK"
+    except ValidationError as e:
+        status = "invalid_json:"
+        error = str(e)
+        diagnostic = None
+
+    except Exception as e:
+        status = "error: "
+        error = str(e)
+        diagnostic = None
+
+    return {
+        "status": status,
+        "diagnostic": diagnostic,
+        "latency_ms": (time() - actual_time) * 1000,
+        "prompt_tokens": response["prompt_eval_count"]
+        if "response" in locals()
+        else None,
+        "completion_tokens": response["eval_count"] if "response" in locals() else None,
+        "error": error if "error" in locals() else None,
+    }
+
+
 if __name__ == "__main__":
     case = load_case("1-off-by-one")
-    print(json.dumps(build_messages(case), indent=4))
+    messages = build_messages(case)
+    result = diagnose(messages, think=True)
+    print(result)
