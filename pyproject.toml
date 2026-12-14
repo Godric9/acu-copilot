@@ -3,6 +3,7 @@ name = "acu-copilot"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
+    "langgraph>=1.2.24",
     "ollama>=0.6.3",
     "pydantic>=2.14.4",
 ]
@@ -13,3 +14,8 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "acu"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
