@@ -1,4 +1,5 @@
 import csv
+import json
 import time
 import uuid
 from dataclasses import dataclass
@@ -25,6 +26,22 @@ COST_COLUMNS = [
     "run",
 ]
 ENDPOINT = "ollama/chat"
+
+
+def with_schema(messages: list[dict], schema_json: dict) -> list[dict]:
+    """
+    Return a copy of the messages with the JSON schema added to the system message.
+
+    Ollama uses format= only to constrain decoding: the model never reads the schema,
+    so its field descriptions (rules, error type definitions) must also be in the prompt.
+    """
+    note = (
+        "Answer only with JSON that matches this JSON schema, and follow every description in it:\n"
+        + json.dumps(schema_json, ensure_ascii=False)
+    )
+    if messages and messages[0]["role"] == "system":
+        return [{**messages[0], "content": messages[0]["content"] + "\n\n" + note}, *messages[1:]]
+    return [{"role": "system", "content": note}, *messages]
 
 
 @dataclass(frozen=True)
@@ -95,10 +112,11 @@ class ModelClient:
         response = None
         try:
             # shortcut: no timeout, added with the robustness work (ticket 09)
+            schema_json = schema.model_json_schema()
             response = self.chat(
                 model=self.model,
-                messages=messages,
-                format=schema.model_json_schema(),
+                messages=with_schema(messages, schema_json),
+                format=schema_json,
                 think=think,
             )
         except Exception as e:  # server down, unknown model...: report, never raise

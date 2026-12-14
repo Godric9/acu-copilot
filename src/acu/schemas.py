@@ -1,4 +1,4 @@
-from typing import Annotated, Literal, Union
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -22,7 +22,9 @@ ERROR_TYPE_DESCRIPTION = (
     "the type is missing-nul-terminator, not buffer-overflow. "
     "If two types fit, choose the more specific one.\n"
     "- off-by-one: a loop bound, an index or a size is wrong by exactly one, "
-    "so the code handles one element too many or too few.\n"
+    "so the code handles one element too many or too few "
+    "(for example an index that reaches the length of the array or string). "
+    "An index off by one is off-by-one, even when it then reads or writes out of bounds.\n"
     "- missing-nul-terminator: a string built by the student does not end with '\\0'.\n"
     "- buffer-overflow: the code reads or writes outside an array or an allocated block, "
     "for a reason other than off-by-one or a missing '\\0'.\n"
@@ -35,7 +37,8 @@ ERROR_TYPE_DESCRIPTION = (
     "- wrong-return-value: the function returns the wrong value or variable, "
     "or reaches its end without a return on some path.\n"
     "- integer-overflow: an arithmetic result goes outside the range of its type, "
-    "or an unsigned value wraps below zero.\n"
+    "for example the product of two large int values. "
+    "Never use it for an index or a length that is off by one.\n"
     "- coding-style: the code breaks a coding style rule without a functional bug.\n"
     "- other: no type above fits."
 )
