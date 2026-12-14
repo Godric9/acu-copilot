@@ -100,7 +100,7 @@ class Draft(BaseModel):
 
     message: str = Field(
         ...,
-        description="Draft message from the agent to the student ticket.",
+        description="Reply to the student, in French: hints only, never corrected code or the fix.",
     )
 
 
