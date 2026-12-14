@@ -48,6 +48,7 @@ Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
 
 | Fichier | Contenu |
 |---|---|
+| `netiquette_review.json` | les règles de nétiquette floues (objet, politesse, ton) que l'assistant doit relire ; jamais un rejet |
 | `diagnostic.json` | fichier, fonction, ligne et type du bug, avec l'explication, pour l'assistant |
 | `draft.md` | le brouillon de réponse à l'élève |
 | `rejection.md` | le rejet nétiquette, à la place du diagnostic et du brouillon |

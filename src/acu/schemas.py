@@ -104,6 +104,28 @@ class Ticket(BaseModel):
     )
 
 
+FuzzyRule = Literal["F01", "F02", "F03", "F04", "F05"]
+
+
+class FuzzyFailure(BaseModel):
+    """One Netiquette rule that needs judgement and that the Ticket seems to break."""
+
+    rule: FuzzyRule = Field(..., description="Id of the broken rule, from the list in the instructions.")
+    reason: str = Field(
+        ...,
+        description="One sentence in French, for the Assistant: what in the subject or the body breaks the rule.",
+    )
+
+
+class NetiquetteReview(BaseModel):
+    """Judgement of the Netiquette rules that a program cannot check. The Assistant reads it; it never rejects."""
+
+    failures: list[FuzzyFailure] = Field(
+        ...,
+        description="The rules the Ticket clearly breaks; an empty list when it follows them all. When unsure, leave the rule out.",
+    )
+
+
 class Draft(BaseModel):
     """
     The draft proposed by the agent to the student ticket.

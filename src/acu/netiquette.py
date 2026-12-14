@@ -29,6 +29,15 @@ RULES = {
     "N12": "L'expéditeur est identifiable : login, prénom et nom, ou adresse de l'école.",
 }
 
+# Rules that need judgement: the model checks them, and a failure goes to the Assistant, never to a Rejet.
+FUZZY_RULES = {
+    "F01": "Le résumé de l'objet est un groupe nominal court (pas une phrase, pas une suite de mots-clés) qui ne répète pas les tags.",
+    "F02": "Le message s'ouvre sur une formule d'appel et se ferme sur un remerciement ou une formule de politesse, avant la signature.",
+    "F03": "Le corps est découpé en paragraphes qui suivent la logique du propos.",
+    "F04": "Le ton reste courtois, sans langage déplacé ; quelques fautes d'écriture sont tolérées.",
+    "F05": "Les citations se limitent à ce qui sert la réponse et ne reprennent ni salutations ni signature.",
+}
+
 SIGNATURE_SEPARATOR = "-- "
 # The tag pattern is a technical format, not prose: it cannot be paraphrased.
 SUBJECT = re.compile(r"(?:\[[A-Z0-9+_/-]{1,10}\]){2} \S")
@@ -51,6 +60,15 @@ def _lines(numbers: list[int]) -> str:
     shown = ", ".join(str(n) for n in numbers[:3])
     more = f" et {len(numbers) - 3} autres" if len(numbers) > 3 else ""
     return f"ligne{'s' if len(numbers) > 1 else ''} {shown}{more}"
+
+
+def split_subject(subject: str) -> tuple[str, str]:
+    """Split a subject into its tags and its summary, "Re:" left out: ("[A][B]", "Résumé")."""
+    reply = REPLY_PREFIX.match(subject)
+    if reply:
+        subject = subject[reply.end() :]
+    tags = re.match(r"(?:\[[^\]]*\])*", subject).group()
+    return tags, subject[len(tags) :].strip()
 
 
 def _check_subject(subject: str) -> list[Violation]:

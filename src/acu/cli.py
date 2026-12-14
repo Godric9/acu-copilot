@@ -24,7 +24,7 @@ def process_ticket(ticket: Ticket, out: Path, variant: str = "base", run: int = 
     client = ModelClient(out / "costs.csv", variant=variant, run=run, chat=chat)
     journal = Journal(journal_path, ticket.id)
     graph = build_graph(client, journal)
-    return graph.invoke({"ticket": ticket, "violations": [], "diagnostic": None, "draft": None, "out_dir": out_dir})
+    return graph.invoke({"ticket": ticket, "violations": [], "review": None, "diagnostic": None, "draft": None, "out_dir": out_dir})
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -50,6 +50,12 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Message    : {state['out_dir'] / 'rejection.md'}")
         print(f"Journal    : {state['out_dir'] / 'journal.jsonl'}")
         return
+    review = state["review"]
+    if review is None:
+        print("Nétiquette : revue indisponible, à vérifier à la main")
+    else:
+        failed = ", ".join(f.rule for f in review.failures)
+        print(f"Nétiquette : à relire ({failed})" if failed else "Nétiquette : rien à signaler")
     d = state["diagnostic"]
     print(f"Diagnostic : {d.function}, ligne {d.line}, {d.error_type}" if d else "Diagnostic : indisponible")
     print(f"Brouillon  : {state['out_dir'] / 'draft.md'}")

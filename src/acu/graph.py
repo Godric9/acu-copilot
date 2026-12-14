@@ -5,6 +5,7 @@ from acu.model import ModelClient
 from acu.netiquette import check, rejection_message
 from acu.nodes.diagnose import make_diagnose_node
 from acu.nodes.draft import make_draft_node
+from acu.nodes.netiquette_review import make_netiquette_review_node
 from acu.state import TicketState
 
 
@@ -46,23 +47,27 @@ def make_reject_node(journal: Journal):
 
 
 def after_netiquette(state: TicketState) -> str:
-    """Route a non-compliant Ticket to the Rejet, a compliant one to the Diagnostic."""
-    return "reject" if state["violations"] else "diagnose"
+    """Route a non-compliant Ticket to the Rejet, a compliant one to the review of the fuzzy rules."""
+    return "reject" if state["violations"] else "netiquette_review"
 
 
 def make_write_node(journal: Journal):
-    """Build the node that writes the outputs for the Assistant: diagnostic.json and draft.md."""
+    """Build the node that writes the outputs for the Assistant: netiquette_review.json, diagnostic.json and draft.md."""
 
     def write(state: TicketState) -> dict:
         out_dir = state["out_dir"]
         out_dir.mkdir(parents=True, exist_ok=True)
+        review = state["review"]
+        (out_dir / "netiquette_review.json").write_text(
+            review.model_dump_json(indent=2) if review else "null", encoding="utf-8"
+        )
         diagnostic = state["diagnostic"]
         # "null" when the Diagnostic failed: every run has the same files, which simplifies the campaign.
         (out_dir / "diagnostic.json").write_text(
             diagnostic.model_dump_json(indent=2) if diagnostic else "null", encoding="utf-8"
         )
         (out_dir / "draft.md").write_text(state["draft"].message + "\n", encoding="utf-8")
-        journal.event("write", "ok", summary=f"diagnostic.json et draft.md écrits dans {out_dir}")
+        journal.event("write", "ok", summary=f"netiquette_review.json, diagnostic.json et draft.md écrits dans {out_dir}")
         return {}
 
     return write
@@ -70,23 +75,25 @@ def make_write_node(journal: Journal):
 
 def build_graph(client: ModelClient, journal: Journal):
     """
-    Wire the workflow. The only branch is the Netiquette check.
+    Wire the workflow. The only branch is the formal Netiquette check.
 
-    START -> read -> netiquette -> diagnose -> draft -> write -> END
-                         netiquette -> reject -> END
+    START -> read -> netiquette -> netiquette_review -> diagnose -> draft -> write -> END
+                     netiquette -> reject -> END
     """
     graph = StateGraph(TicketState)
     graph.add_node("read", make_read_node(journal))
     graph.add_node("netiquette", make_netiquette_node(journal))
     graph.add_node("reject", make_reject_node(journal))
+    graph.add_node("netiquette_review", make_netiquette_review_node(client, journal))
     graph.add_node("diagnose", make_diagnose_node(client, journal))
     graph.add_node("draft", make_draft_node(client, journal))
     graph.add_node("write", make_write_node(journal))
 
     graph.add_edge(START, "read")
     graph.add_edge("read", "netiquette")
-    graph.add_conditional_edges("netiquette", after_netiquette, ["reject", "diagnose"])
+    graph.add_conditional_edges("netiquette", after_netiquette, ["reject", "netiquette_review"])
     graph.add_edge("reject", END)
+    graph.add_edge("netiquette_review", "diagnose")
     graph.add_edge("diagnose", "draft")
     graph.add_edge("draft", "write")
     graph.add_edge("write", END)
