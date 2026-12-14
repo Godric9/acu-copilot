@@ -1,0 +1,63 @@
+From: <x9@mail.example>
+To: assistants@tickets.example
+Subject: [PSC] my_strrev marche pas
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="acu-boundary"
+
+--acu-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour, ma fonction my_strrev renvoie une chaîne vide sur la moulinette mais je ne comprends pas pourquoi. Merci ! 
+--acu-boundary
+Content-Type: text/x-csrc; charset=utf-8
+Content-Disposition: attachment; filename="my_strrev.c"
+Content-Transfer-Encoding: 8bit
+
+#include <stddef.h>
+
+size_t my_strlen(const char *s)
+{
+    size_t len = 0;
+
+    while (s[len] != '\0')
+        len++;
+    return len;
+}
+
+char *my_strrev(char *s)
+{
+    size_t len = my_strlen(s);
+
+    for (size_t i = 0; i < len / 2; i++)
+    {
+        size_t j = len - i;
+        char tmp = s[i];
+
+        s[i] = s[j];
+        s[j] = tmp;
+    }
+    return s;
+}
+--acu-boundary
+Content-Type: text/xml; charset=utf-8
+Content-Disposition: attachment; filename="trace.xml"
+Content-Transfer-Encoding: 8bit
+
+<testsuites tests="6" failures="3">
+<testsuite tests="6" failures="3">
+<testcase classname="my_strrev.build.make.libstudent" name="so"/>
+<testcase classname="my_strrev.tests.rev" name="empty_string" time="0.001"/>
+<testcase classname="my_strrev.tests.rev" name="single_char" time="0.001"/>
+<testcase classname="my_strrev.tests.rev" name="three_chars" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/rev.c:31: Expected: `cba`, Got: `` </failure>
+</testcase>
+<testcase classname="my_strrev.tests.rev" name="even_length" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/rev.c:39: Expected: `dcba`, Got: `` </failure>
+</testcase>
+<testcase classname="my_strrev.tests.rev" name="hello_word" time="0.002">
+<failure message="1 assertion(s) failed." type="assert">tests/rev.c:47: Expected: `olleh`, Got: `` </failure>
+</testcase>
+</testsuite>
+</testsuites>
+--acu-boundary--

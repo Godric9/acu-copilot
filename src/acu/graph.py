@@ -2,6 +2,7 @@ from langgraph.graph import END, START, StateGraph
 
 from acu.journal import Journal
 from acu.model import ModelClient
+from acu.netiquette import check, rejection_message
 from acu.nodes.diagnose import make_diagnose_node
 from acu.nodes.draft import make_draft_node
 from acu.state import TicketState
@@ -17,6 +18,36 @@ def make_read_node(journal: Journal):
         return {}
 
     return read
+
+
+def make_netiquette_node(journal: Journal):
+    """Build the node that checks the formal Netiquette rules, without any model call."""
+
+    def netiquette(state: TicketState) -> dict:
+        violations = check(state["ticket"])
+        rules = ", ".join(v.rule for v in violations)
+        journal.event("netiquette", "ok", summary=f"rejet : {rules}" if violations else "conforme")
+        return {"violations": violations}
+
+    return netiquette
+
+
+def make_reject_node(journal: Journal):
+    """Build the node that writes the Rejet nétiquette and ends the processing."""
+
+    def reject(state: TicketState) -> dict:
+        out_dir = state["out_dir"]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "rejection.md").write_text(rejection_message(state["violations"]) + "\n", encoding="utf-8")
+        journal.event("reject", "ok", summary="rejection.md écrit, arrêt avant tout appel au modèle")
+        return {}
+
+    return reject
+
+
+def after_netiquette(state: TicketState) -> str:
+    """Route a non-compliant Ticket to the Rejet, a compliant one to the Diagnostic."""
+    return "reject" if state["violations"] else "diagnose"
 
 
 def make_write_node(journal: Journal):
@@ -39,18 +70,23 @@ def make_write_node(journal: Journal):
 
 def build_graph(client: ModelClient, journal: Journal):
     """
-    Wire the V0 workflow: a fixed chain, no condition yet.
+    Wire the workflow. The only branch is the Netiquette check.
 
-    START -> read -> diagnose -> draft -> write -> END
+    START -> read -> netiquette -> diagnose -> draft -> write -> END
+                         netiquette -> reject -> END
     """
     graph = StateGraph(TicketState)
     graph.add_node("read", make_read_node(journal))
+    graph.add_node("netiquette", make_netiquette_node(journal))
+    graph.add_node("reject", make_reject_node(journal))
     graph.add_node("diagnose", make_diagnose_node(client, journal))
     graph.add_node("draft", make_draft_node(client, journal))
     graph.add_node("write", make_write_node(journal))
 
     graph.add_edge(START, "read")
-    graph.add_edge("read", "diagnose")
+    graph.add_edge("read", "netiquette")
+    graph.add_conditional_edges("netiquette", after_netiquette, ["reject", "diagnose"])
+    graph.add_edge("reject", END)
     graph.add_edge("diagnose", "draft")
     graph.add_edge("draft", "write")
     graph.add_edge("write", END)

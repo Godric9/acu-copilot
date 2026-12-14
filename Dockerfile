@@ -21,7 +21,7 @@ RUN useradd --create-home --uid 1000 acu && mkdir -p /app/runs && chown acu /app
 USER acu
 
 ENTRYPOINT ["acu"]
-CMD ["process", "data/exemples/T-001"]
+CMD ["process", "data/exemples/T-001.eml"]
 
 # --- test: same image plus pytest and the tests, runs offline --------------
 FROM app AS test

@@ -1,6 +1,0 @@
-{
-  "id": "T-001",
-  "subject": "[PSC][MY_STRREV] xavier.login: my_strrev renvoie une chaîne vide",
-  "body": "Bonjour, ma fonction my_strrev renvoie une chaîne vide sur la moulinette mais je ne comprends pas pourquoi. Merci !",
-  "attachments": ["my_strrev.c", "trace.xml"]
-}

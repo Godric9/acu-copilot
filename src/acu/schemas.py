@@ -78,13 +78,21 @@ class Ticket(BaseModel):
         ...,
         description="Unique identifier of the ticket.",
     )
+    sender: str = Field(
+        ...,
+        description="From header of the mail, as sent by the student.",
+    )
     subject: str = Field(
         ...,
         description="Subject of the ticket.",
     )
+    mime_types: list[str] = Field(
+        ...,
+        description="Content type of every MIME part, in mail order; the first one is the whole mail.",
+    )
     body: str = Field(
         ...,
-        description="Body of the ticket.",
+        description="Plain-text body of the ticket, line endings normalized to \\n.",
     )
     code_files: dict[str, str] = Field(
         ...,

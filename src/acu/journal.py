@@ -30,7 +30,7 @@ class Journal:
         Append one event to the Journal.
 
         Args:
-            step: The workflow step ("read", "diagnose", "draft", "write").
+            step: The workflow step ("read", "netiquette", "reject", "diagnose", "draft", "write").
             status: "ok", "partial" or "error".
             call_id: The model call behind this step, the same id as in costs.csv.
             summary: One sentence on what went in and what came out.

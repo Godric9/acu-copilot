@@ -8,7 +8,7 @@ from acu.cli import process_ticket
 from acu.model import COST_COLUMNS
 from acu.ticket import read_ticket
 
-TICKET_DIR = Path(__file__).parent.parent / "data" / "exemples" / "T-001"
+TICKET = Path(__file__).parent.parent / "data" / "exemples" / "T-001.eml"
 
 DIAGNOSTIC = {
     "file": "my_strrev.c",
@@ -37,7 +37,7 @@ class FakeServer:
 
 def run(tmp_path, *answers):
     server = FakeServer(*answers)
-    state = process_ticket(read_ticket(TICKET_DIR), tmp_path, chat=server)
+    state = process_ticket(read_ticket(TICKET), tmp_path, chat=server)
     out_dir = tmp_path / "base" / "run1" / "T-001"
     events = [json.loads(line) for line in (out_dir / "journal.jsonl").read_text().splitlines()]
     with (tmp_path / "costs.csv").open() as f:
@@ -69,7 +69,7 @@ def test_ticket_processed_end_to_end(tmp_path):
 
     # One Journal event per step, linked to the cost rows by call_id
     assert [(e["step"], e["status"]) for e in events] == [
-        ("read", "ok"), ("diagnose", "ok"), ("draft", "ok"), ("write", "ok")
+        ("read", "ok"), ("netiquette", "ok"), ("diagnose", "ok"), ("draft", "ok"), ("write", "ok")
     ]
     assert [e["call_id"] for e in events if e["call_id"]] == [r["call_id"] for r in costs]
 
@@ -81,7 +81,7 @@ def test_server_down_gives_partial_result(tmp_path):
     assert (out_dir / "diagnostic.json").read_text() == "null"
     assert "à la main" in (out_dir / "draft.md").read_text()
     assert [(e["step"], e["status"]) for e in events] == [
-        ("read", "ok"), ("diagnose", "error"), ("draft", "partial"), ("write", "ok")
+        ("read", "ok"), ("netiquette", "ok"), ("diagnose", "error"), ("draft", "partial"), ("write", "ok")
     ]
     # The failed call is logged; the fallback draft makes no call
     assert len(server.requests) == 1
@@ -93,12 +93,12 @@ def test_invalid_json_from_model(tmp_path):
 
     assert state["diagnostic"] is None
     assert [r["status"] for r in costs] == ["invalid_json"]
-    assert events[1]["status"] == "error" and events[2]["status"] == "partial"
+    assert events[2]["status"] == "error" and events[3]["status"] == "partial"
 
 
 def test_rerun_replaces_the_journal(tmp_path):
     run(tmp_path, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
     _, _, _, events, costs = run(tmp_path, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
 
-    assert len(events) == 4   # not 8: the Journal describes the last run only
+    assert len(events) == 5   # not 10: the Journal describes the last run only
     assert len(costs) == 4    # costs keep both runs: every call was paid for

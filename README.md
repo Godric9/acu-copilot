@@ -35,10 +35,13 @@ Le service Ollama tourne sur CPU par défaut : un Diagnostic peut alors prendre 
 
 ## Traiter un autre Ticket
 
-Un Ticket est un dossier avec un `ticket.json`, un fichier `.c` et une `trace.xml` (voir `data/exemples/T-001/`).
+Un Ticket est un mail au format `.eml`, avec le fichier `.c` et la `trace.xml` en pièces jointes (voir `data/exemples/T-001.eml`). Son identifiant est le nom du fichier.
+
+La nétiquette est vérifiée avant tout appel au modèle. `data/exemples/T-002.eml` ne la respecte pas : il produit un `rejection.md` au lieu d'un brouillon.
 
 ```bash
-docker compose run --rm app process data/exemples/T-001 --variant base --run 2
+docker compose run --rm app process data/exemples/T-001.eml --variant base --run 2
+docker compose run --rm app process data/exemples/T-002.eml
 ```
 
 Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
@@ -47,6 +50,7 @@ Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
 |---|---|
 | `diagnostic.json` | fichier, fonction, ligne et type du bug, avec l'explication, pour l'assistant |
 | `draft.md` | le brouillon de réponse à l'élève |
+| `rejection.md` | le rejet nétiquette, à la place du diagnostic et du brouillon |
 | `journal.jsonl` | un événement par étape, relié aux coûts par `call_id` |
 | `runs/costs.csv` | une ligne par appel au modèle : tokens, latence, statut |
 
