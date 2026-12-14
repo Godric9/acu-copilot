@@ -1,0 +1,156 @@
+import csv
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+import ollama
+from pydantic import BaseModel, ValidationError
+
+COST_COLUMNS = [
+    "timestamp",
+    "scenario_id",
+    "call_id",
+    "model",
+    "endpoint",
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "latency_ms",
+    "status",
+    "notes",
+    "variant",
+    "run",
+]
+ENDPOINT = "ollama/chat"
+
+
+@dataclass(frozen=True)
+class CallResult:
+    value: BaseModel | None
+    status: Literal["ok", "invalid_json", "error"]
+    call_id: str
+    error: str | None
+    latency_ms: int
+    prompt_tokens: int
+    completion_tokens: int
+
+
+class ModelClient:
+    """
+    The only place that talks to the model.
+
+    Every call is validated against a Pydantic schema and logged as one row
+    in costs.csv, whether it succeeds or fails. Failures are reported in the
+    result, never raised: the caller decides what to do with them.
+    """
+
+    def __init__(
+        self,
+        costs_path: Path,
+        model: str = "qwen3:8b",
+        variant: str = "base",
+        run: int = 1,
+        chat=ollama.chat,
+    ):
+        self.costs_path = costs_path
+        self.model = model
+        self.variant = variant
+        self.run = run
+        self.chat = chat
+
+    def call(
+        self,
+        messages: list[dict],
+        schema: type[BaseModel],
+        scenario_id: str,
+        step: str,
+        think: bool,
+    ) -> CallResult:
+        """
+        Send the messages to the model and validate its answer against the schema.
+
+        Args:
+            messages: Chat messages (system, user...).
+            schema: The Pydantic class the answer must match (Diagnostic, Draft...).
+            scenario_id: The id of the Ticket being processed.
+            step: The workflow step, in lowercase ("diagnostic", "draft"...).
+            think: Whether the model reasons before answering.
+
+        Returns:
+            A CallResult. value is None unless status is "ok".
+        """
+        # Defaults describe a failed call: a branch that forgets to set them reports an error.
+        value = None
+        status = "error"
+        error = None
+        prompt_tokens = 0
+        completion_tokens = 0
+        call_id = uuid.uuid4().hex[:12]
+        started_at = datetime.now(timezone.utc)
+
+        start = time.perf_counter()
+        response = None
+        try:
+            # shortcut: no timeout, added with the robustness work (ticket 09)
+            response = self.chat(
+                model=self.model,
+                messages=messages,
+                format=schema.model_json_schema(),
+                think=think,
+            )
+        except Exception as e:  # server down, unknown model...: report, never raise
+            error = f"{type(e).__name__}: {e}"
+        latency_ms = int((time.perf_counter() - start) * 1000)
+
+        if response is not None:
+            # .get(...) or 0: the server may omit a counter, and get() then returns None
+            prompt_tokens = response.get("prompt_eval_count") or 0
+            completion_tokens = response.get("eval_count") or 0
+            try:
+                value = schema.model_validate_json(response["message"]["content"])
+                status = "ok"
+            except ValidationError as e:
+                status = "invalid_json"
+                error = str(e)
+
+        # Never put the prompt text here: it holds the student's code and message.
+        self._log_cost(
+            {
+                "timestamp": started_at.isoformat(timespec="milliseconds"),
+                "scenario_id": scenario_id,
+                "call_id": call_id,
+                "model": self.model,
+                "endpoint": ENDPOINT,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+                "latency_ms": latency_ms,
+                "status": status,
+                "notes": f"step={step} think={str(think).lower()}",
+                "variant": self.variant,
+                "run": self.run,
+            }
+        )
+
+        return CallResult(
+            value=value,
+            status=status,
+            call_id=call_id,
+            error=error,
+            latency_ms=latency_ms,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
+
+    def _log_cost(self, row: dict) -> None:
+        """Append one row to costs.csv, writing the header first if the file is new."""
+        self.costs_path.parent.mkdir(parents=True, exist_ok=True)
+        is_new = not self.costs_path.exists() or self.costs_path.stat().st_size == 0
+        with self.costs_path.open("a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=COST_COLUMNS)
+            if is_new:
+                writer.writeheader()
+            writer.writerow(row)
