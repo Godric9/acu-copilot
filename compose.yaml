@@ -1,0 +1,32 @@
+services:
+  # Processes a Ticket. On Mac it reaches the Ollama of the host machine.
+  app:
+    build:
+      context: .
+      target: app
+    environment:
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # makes the host reachable on Linux too
+    volumes:
+      - ./data:/app/data:ro
+      - ./runs:/app/runs
+
+  # Ollama in a container, for Linux machines (profile "linux").
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["linux"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+
+  # Offline test suite (profile "test"): no model server needed.
+  test:
+    build:
+      context: .
+      target: test
+    profiles: ["test"]
+
+volumes:
+  ollama-models:
