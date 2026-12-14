@@ -19,3 +19,6 @@ module-name = "acu"
 dev = [
     "pytest>=9.2.0",
 ]
+
+[project.scripts]
+acu = "acu.cli:main"
