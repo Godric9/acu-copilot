@@ -76,7 +76,7 @@ class ModelClient:
             messages: Chat messages (system, user...).
             schema: The Pydantic class the answer must match (Diagnostic, Draft...).
             scenario_id: The id of the Ticket being processed.
-            step: The workflow step, in lowercase ("diagnostic", "draft"...).
+            step: The workflow step, as in the Journal ("diagnose", "draft"...).
             think: Whether the model reasons before answering.
 
         Returns:
