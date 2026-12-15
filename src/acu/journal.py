@@ -5,6 +5,48 @@ from typing import Literal, get_args
 
 EventStatus = Literal["ok", "partial", "error"]
 
+# The planned steps, in order, with the name a third party reads.
+STEPS = {
+    "read": "Lecture du Ticket",
+    "netiquette": "Nétiquette, règles formelles",
+    "netiquette_review": "Nétiquette, règles floues",
+    "classify": "Classification en Problèmes",
+    "diagnose": "Diagnostic",
+    "draft": "Rédaction du Brouillon",
+    "prepare": "Préparation de la validation",
+    "validate": "Validation par l'Assistant",
+    "write": "Écriture finale",
+}
+STATES = {"ok": "faite", "partial": "faite, résultat partiel", "error": "échec"}
+
+
+def render_journal(ticket_id: str, events: list[dict]) -> str:
+    """
+    Render the Journal as Markdown: one row per event, then the steps still to do.
+
+    Meant for a graph that is paused or finished: the first step after the last
+    event is the one in progress, and an earlier step without event was not needed.
+    """
+    planned = list(STEPS)
+    if any(e["step"] == "reject" for e in events):  # the Rejet nétiquette ends the processing
+        planned = ["read", "netiquette", "reject"]
+    logged = [e["step"] for e in events]
+    last = max((planned.index(step) for step in logged), default=-1)
+
+    rows = []
+    for i, step in enumerate(planned):
+        name = STEPS.get(step, "Rejet nétiquette")
+        for e in (e for e in events if e["step"] == step):
+            # A summary can quote the model: keep it on one line, inside its cell.
+            summary = " ".join((e["summary"] or "").split()).replace("|", "\\|")
+            rows.append((name, STATES[e["status"]], e["timestamp"][11:19], summary, e["call_id"] or ""))
+        if step not in logged:
+            state = "non nécessaire" if i < last else "en cours" if i == last + 1 else "à faire"
+            rows.append((name, state, "", "", ""))
+    header = ("Étape", "État", "Heure (UTC)", "Résultat", "Appel au modèle")
+    table = "\n".join("| " + " | ".join(row) + " |" for row in [header, ("---",) * 5, *rows])
+    return f"# Journal de traitement : {ticket_id}\n\n{table}\n"
+
 
 class Journal:
     """
@@ -30,7 +72,7 @@ class Journal:
         Append one event to the Journal.
 
         Args:
-            step: The workflow step ("read", "netiquette", "reject", "netiquette_review", "classify", "diagnose", "draft", "write").
+            step: The workflow step: a key of STEPS, or "reject".
             status: "ok", "partial" or "error".
             call_id: The model call behind this step, the same id as in costs.csv.
             summary: One sentence on what went in and what came out.
@@ -38,6 +80,9 @@ class Journal:
         # Literal is only checked by the editor: a typo like "OK" would break the analysis later.
         if status not in get_args(EventStatus):
             raise ValueError(f"Unknown event status: {status!r}")
+        # A step missing from STEPS has no place in the Markdown render: fail here, where the new node is tested.
+        if step not in STEPS and step != "reject":
+            raise ValueError(f"Unknown step: {step!r}")
 
         record = {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -50,3 +95,8 @@ class Journal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def write_markdown(self) -> None:
+        """Write journal.md next to the JSONL file, from the events logged so far."""
+        events = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines()]
+        self.path.with_suffix(".md").write_text(render_journal(self.ticket_id, events), encoding="utf-8")
