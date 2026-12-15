@@ -1,6 +1,7 @@
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
+from xml.etree import ElementTree
 
 from acu.schemas import Ticket
 
@@ -19,6 +20,24 @@ def numerate(code: str) -> str:
     return "\n".join(f"{i:>4} | {line}" for i, line in enumerate(lines, start=1))
 
 
+def failed_tests(trace: str) -> set[str]:
+    """
+    Return the names of the failing tests in a moulinette trace (JUnit XML).
+
+    A testcase fails when it holds a <failure> or an <error>. A trace that does
+    not parse gives an empty set: the trace comes from the student.
+    """
+    try:
+        root = ElementTree.fromstring(trace)
+    except ElementTree.ParseError:
+        return set()
+    return {
+        case.get("name", "")
+        for case in root.iter("testcase")
+        if case.find("failure") is not None or case.find("error") is not None
+    }
+
+
 def read_ticket(path: Path) -> Ticket:
     """
     Read a Ticket from a mail file (.eml): headers, plain-text body and attachments.
@@ -35,7 +54,7 @@ def read_ticket(path: Path) -> Ticket:
 
     Raises:
         OSError: the file cannot be read.
-        ValueError: the attachments are not exactly one .c file and one .xml trace.
+        ValueError: an attachment is neither a .c file nor a .xml trace, or there are two traces.
     """
     with path.open("rb") as f:
         mail = BytesParser(policy=policy.default).parse(f)
@@ -51,6 +70,8 @@ def read_ticket(path: Path) -> Ticket:
             if name.endswith(".c"):
                 code_files[name] = part.get_content()
             elif name.endswith(".xml"):
+                if trace is not None:
+                    raise ValueError(f"{path} attaches more than one .xml trace")
                 trace = part.get_content()
             else:
                 raise ValueError(f"Unsupported attachment type in {path}: {name}")
@@ -58,12 +79,7 @@ def read_ticket(path: Path) -> Ticket:
             # The first text part is the message, even if it is HTML: rule N11 rejects that later.
             body = part.get_content().replace("\r\n", "\n")
 
-    # shortcut: V0 handles exactly one .c file and one trace; several files come with ticket 05
-    if len(code_files) != 1:
-        raise ValueError(f"{path} must attach exactly one .c file, got {len(code_files)}")
-    if trace is None:
-        raise ValueError(f"{path} must attach a .xml trace")
-
+    # No attachment is valid: a notation or out-of-scope question needs neither code nor trace.
     return Ticket(
         id=path.stem,
         sender=str(mail.get("From", "")),
@@ -71,5 +87,5 @@ def read_ticket(path: Path) -> Ticket:
         mime_types=[part.get_content_type() for part in mail.walk()],
         body=body or "",
         code_files=code_files,
-        trace=trace,
+        trace=trace or "",
     )

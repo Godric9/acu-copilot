@@ -19,6 +19,9 @@ DIAGNOSTIC = {
 }
 DRAFT = {"message": "Regarde le calcul de j dans my_strrev. Que vaut j au premier tour ?"}
 REVIEW_OK = json.dumps({"failures": []})
+CLASSIFY_TRACE = json.dumps({"problems": [
+    {"summary": "Sortie vide sur trois tests", "category": "trace", "failed_test": "three_chars", "format_only": False},
+]})
 REVIEW_F04 = json.dumps({"failures": [{"rule": "F04", "reason": "Le message dit « réponds vite »."}]})
 
 
@@ -48,17 +51,23 @@ def run(tmp_path, *answers):
 
 
 def test_ticket_processed_end_to_end(tmp_path):
-    state, server, out_dir, events, costs = run(tmp_path, REVIEW_OK, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    state, server, out_dir, events, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
 
     # Diagnostic and Draft, in the state and on disk
-    assert state["diagnostic"].line == 18 and state["diagnostic"].error_type == "off-by-one"
-    assert json.loads((out_dir / "diagnostic.json").read_text())["function"] == "my_strrev"
+    [d] = state["diagnostics"]
+    assert d.line == 18 and d.error_type == "off-by-one"
+    [problem] = json.loads((out_dir / "problems.json").read_text())
+    assert problem["category"] == "trace" and problem["failed_test"] == "three_chars"
+    assert problem["diagnostic"]["function"] == "my_strrev"
     assert (out_dir / "draft.md").read_text().strip() == DRAFT["message"]
 
     # What the model received: numbered code, the trace, the schema; the draft never sees the explanation
-    review_request, diagnose_request, draft_request = server.requests
+    review_request, classify_request, diagnose_request, draft_request = server.requests
     assert "<body>" in review_request["messages"][1]["content"] and "F05" in review_request["messages"][0]["content"]
     assert "my_strrev(char *s)" not in json.dumps(review_request["messages"])  # the form only, never the code
+    assert "<trace>" in classify_request["messages"][1]["content"] and classify_request["think"] is False
+    assert "my_strrev(char *s)" not in json.dumps(classify_request["messages"])  # the question, not the code
+    assert "failed test: three_chars" in diagnose_request["messages"][1]["content"]
     assert "  18 | " in diagnose_request["messages"][1]["content"]
     assert "<trace>" in diagnose_request["messages"][1]["content"]
     assert '"error_type"' in diagnose_request["messages"][0]["content"]
@@ -66,7 +75,7 @@ def test_ticket_processed_end_to_end(tmp_path):
     assert "len - 1 - i" not in json.dumps(draft_request["messages"])
 
     # One cost row per model call, the 13 columns, total = prompt + completion
-    assert len(costs) == 3
+    assert len(costs) == 4
     assert list(costs[0]) == COST_COLUMNS
     assert all(int(r["total_tokens"]) == int(r["prompt_tokens"]) + int(r["completion_tokens"]) for r in costs)
     assert {r["variant"] for r in costs} == {"base"} and {r["run"] for r in costs} == {"1"}
@@ -74,45 +83,48 @@ def test_ticket_processed_end_to_end(tmp_path):
     # One Journal event per step, linked to the cost rows by call_id
     assert [(e["step"], e["status"]) for e in events] == [
         ("read", "ok"), ("netiquette", "ok"), ("netiquette_review", "ok"),
-        ("diagnose", "ok"), ("draft", "ok"), ("write", "ok"),
+        ("classify", "ok"), ("diagnose", "ok"), ("draft", "ok"), ("write", "ok"),
     ]
     assert [e["call_id"] for e in events if e["call_id"]] == [r["call_id"] for r in costs]
 
 
 def test_server_down_gives_partial_result(tmp_path):
-    state, server, out_dir, events, costs = run(tmp_path, ConnectionError("refused"), ConnectionError("refused"))
+    down = ConnectionError("refused")
+    state, server, out_dir, events, costs = run(tmp_path, down, down, down)
 
-    assert state["review"] is None and state["diagnostic"] is None
+    # No classification: one code problem by default, as in V0, and its Diagnostic fails too
+    assert state["review"] is None and state["diagnostics"] == [None]
     assert (out_dir / "netiquette_review.json").read_text() == "null"
-    assert (out_dir / "diagnostic.json").read_text() == "null"
+    [problem] = json.loads((out_dir / "problems.json").read_text())
+    assert problem["category"] == "code" and problem["diagnostic"] is None
     assert "à la main" in (out_dir / "draft.md").read_text()
     assert [(e["step"], e["status"]) for e in events] == [
         ("read", "ok"), ("netiquette", "ok"), ("netiquette_review", "error"),
-        ("diagnose", "error"), ("draft", "partial"), ("write", "ok"),
+        ("classify", "partial"), ("diagnose", "error"), ("draft", "partial"), ("write", "ok"),
     ]
-    # The failed call is logged; the fallback draft makes no call
-    assert len(server.requests) == 2
-    assert [r["status"] for r in costs] == ["error", "error"]
+    # The failed calls are logged; the fallback draft makes no call
+    assert len(server.requests) == 3
+    assert [r["status"] for r in costs] == ["error", "error", "error"]
 
 
 def test_invalid_json_from_model(tmp_path):
-    state, server, out_dir, events, costs = run(tmp_path, REVIEW_OK, "not json", json.dumps(DRAFT))
+    state, server, out_dir, events, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, "not json")
 
-    assert state["diagnostic"] is None
-    assert [r["status"] for r in costs] == ["ok", "invalid_json"]  # no Diagnostic, so the draft makes no call
-    assert events[3]["status"] == "error" and events[4]["status"] == "partial"
+    assert state["diagnostics"] == [None]
+    assert [r["status"] for r in costs] == ["ok", "ok", "invalid_json"]  # no Diagnostic, so the draft makes no call
+    assert events[4]["status"] == "error" and events[5]["status"] == "partial"
 
 
 def test_rerun_replaces_the_journal(tmp_path):
-    run(tmp_path, REVIEW_OK, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
-    _, _, _, events, costs = run(tmp_path, REVIEW_OK, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    _, _, _, events, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
 
-    assert len(events) == 6   # not 12: the Journal describes the last run only
-    assert len(costs) == 6    # costs keep both runs: every call was paid for
+    assert len(events) == 7   # not 14: the Journal describes the last run only
+    assert len(costs) == 8    # costs keep both runs: every call was paid for
 
 
 def test_fuzzy_rule_failure_goes_to_the_assistant(tmp_path):
-    state, server, out_dir, events, costs = run(tmp_path, REVIEW_F04, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    state, server, out_dir, events, costs = run(tmp_path, REVIEW_F04, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
 
     # Flagged for the Assistant, in the Journal and on disk...
     assert [f.rule for f in state["review"].failures] == ["F04"]
@@ -126,7 +138,7 @@ def test_fuzzy_rule_failure_goes_to_the_assistant(tmp_path):
 def test_review_with_an_unknown_rule_is_invalid(tmp_path):
     """The model can only name F01 to F05: an invented rule id is refused, the Ticket still goes on."""
     bad_review = json.dumps({"failures": [{"rule": "N03", "reason": "ligne trop longue"}]})
-    state, server, out_dir, events, costs = run(tmp_path, bad_review, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    state, server, out_dir, events, costs = run(tmp_path, bad_review, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
 
     assert state["review"] is None and costs[0]["status"] == "invalid_json"
-    assert state["diagnostic"] is not None
+    assert state["diagnostics"][0] is not None

@@ -69,6 +69,58 @@ class Diagnostic(BaseModel):
     error_type: ErrorType = Field(..., description=ERROR_TYPE_DESCRIPTION)
 
 
+Category = Literal["code", "trace", "notation", "out_of_scope"]
+
+CATEGORY_DESCRIPTION = (
+    "Nature of the problem.\n"
+    "- trace: the student points to a failure shown in the moulinette trace "
+    "(a failing test, a wrong returned value or string, clang-format, clang-tidy). "
+    "As soon as the student refers to a failing test, the category is trace.\n"
+    "- code: the student asks about their own code without pointing to a failing test of the trace "
+    "(a crash, a segfault, a wrong behaviour, a trace they cannot read).\n"
+    "- notation: anything about the grade and not about the code "
+    "(how many tests to pass, which percentage of the test suite, how the grade is computed).\n"
+    "- out_of_scope: no concrete error: a simple question whose answer is easy to find, "
+    "a general question about the subject, or a request like 'debug this for me' without a precise error."
+)
+
+
+class Problem(BaseModel):
+    """One precise difficulty raised in the Ticket, with exactly one category."""
+
+    summary: str = Field(
+        ...,
+        description="One short sentence in French: what the student asks about this problem.",
+    )
+    category: Category = Field(..., description=CATEGORY_DESCRIPTION)
+    failed_test: str | None = Field(
+        ...,
+        description="For a trace problem: the name of the failing testcase the student asks about, "
+        "copied exactly from the name attribute in the trace. null for every other category.",
+    )
+    format_only: bool = Field(
+        ...,
+        description="true only for a trace problem whose failing test checks the layout of the code "
+        "(clang-format), not its behaviour. false for everything else.",
+    )
+
+    def needs_diagnostic(self) -> bool:
+        """A code or trace problem is debugged, except a format failure: running the formatter is enough."""
+        return self.category in ("code", "trace") and not self.format_only
+
+
+class Classification(BaseModel):
+    """The Ticket split into its problems."""
+
+    problems: list[Problem] = Field(
+        ...,
+        min_length=1,
+        max_length=5,  # each problem can cost one thinking call: a mail must not set the budget
+        description="Every distinct problem of the Ticket, in the order the student raises them, at most 5. "
+        "Two questions about the same failure are one problem.",
+    )
+
+
 class Ticket(BaseModel):
     """
     A ticket is a mail sent by the student, which asks for a debug or a question.
@@ -96,11 +148,11 @@ class Ticket(BaseModel):
     )
     code_files: dict[str, str] = Field(
         ...,
-        description="Dictionary mapping file names to their contents, representing the code files attached to the ticket.",
+        description="Dictionary mapping file names to their contents: the .c files attached to the ticket, possibly none.",
     )
     trace: str = Field(
         ...,
-        description="Content of the moulinette trace (JUnit XML) attached to the ticket.",
+        description="Content of the moulinette trace (JUnit XML) attached to the ticket; empty when there is none.",
     )
 
 

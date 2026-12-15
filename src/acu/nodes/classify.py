@@ -1,0 +1,61 @@
+from acu.journal import Journal
+from acu.model import ModelClient
+from acu.netiquette import split_subject
+from acu.prompts import load_prompt
+from acu.schemas import Classification, Problem
+from acu.state import TicketState
+from acu.ticket import failed_tests
+
+# Without a classification, the Ticket is handled as in V0: one problem, debugged.
+FALLBACK_PROBLEM = Problem(
+    summary="Ticket non classé : traité comme un seul problème de code",
+    category="code",
+    failed_test=None,
+    format_only=False,
+)
+
+
+def make_classify_node(client: ModelClient, journal: Journal):
+    """Build the node that splits the Ticket into Problems and gives each one a Category."""
+
+    def classify(state: TicketState) -> dict:
+        ticket = state["ticket"]
+        _, summary = split_subject(ticket.subject)
+        # Computed from the XML, not read by the model: it picked a passing test 2 times out of 3.
+        failing = failed_tests(ticket.trace)
+        messages = [
+            {"role": "system", "content": load_prompt("classify")},
+            {
+                "role": "user",
+                "content": (
+                    f"<summary>{summary}</summary>\n\n<body>\n{ticket.body}\n</body>\n\n"
+                    f"<failed_tests>{', '.join(sorted(failing)) or 'none'}</failed_tests>\n\n<trace>\n{ticket.trace}\n</trace>"
+                ),
+            },
+        ]
+        result = client.call(messages, Classification, ticket.id, "classify", think=False)
+
+        if result.status != "ok":
+            journal.event("classify", "partial", result.call_id, f"{result.status} ; un seul problème de code par défaut")
+            return {"problems": [FALLBACK_PROBLEM], "diagnostics": [None]}
+
+        # Trust boundary: the model may still name a test that does not fail, or invent one.
+        problems = []
+        unknown = []
+        for p in result.value.problems:
+            if p.failed_test is not None and p.failed_test not in failing:
+                unknown.append(p.failed_test)
+                p = p.model_copy(update={"failed_test": None})
+            problems.append(p)
+
+        labels = ", ".join(
+            p.category + (f" ({p.failed_test})" if p.failed_test else "") + (" format" if p.format_only else "")
+            for p in problems
+        )
+        if unknown:
+            journal.event("classify", "partial", result.call_id, f"{labels} ; test inconnu de la trace ignoré : {', '.join(unknown)}")
+        else:
+            journal.event("classify", "ok", result.call_id, labels)
+        return {"problems": problems, "diagnostics": [None] * len(problems)}
+
+    return classify

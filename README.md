@@ -35,7 +35,7 @@ Le service Ollama tourne sur CPU par défaut : un Diagnostic peut alors prendre 
 
 ## Traiter un autre Ticket
 
-Un Ticket est un mail au format `.eml`, avec le fichier `.c` et la `trace.xml` en pièces jointes (voir `data/exemples/T-001.eml`). Son identifiant est le nom du fichier.
+Un Ticket est un mail au format `.eml`. Les fichiers `.c` et la `trace.xml` sont en pièces jointes quand la question porte sur le code ou la trace (voir `data/exemples/T-001.eml`) ; une question de notation peut n'avoir aucune pièce jointe. Son identifiant est le nom du fichier.
 
 La nétiquette est vérifiée avant tout appel au modèle. `data/exemples/T-002.eml` ne la respecte pas : il produit un `rejection.md` au lieu d'un brouillon.
 
@@ -49,7 +49,7 @@ Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
 | Fichier | Contenu |
 |---|---|
 | `netiquette_review.json` | les règles de nétiquette floues (objet, politesse, ton) que l'assistant doit relire ; jamais un rejet |
-| `diagnostic.json` | fichier, fonction, ligne et type du bug, avec l'explication, pour l'assistant |
+| `problems.json` | les problèmes du ticket avec leur catégorie (`code`, `trace`, `notation`, `out_of_scope`) et, pour chaque problème à déboguer, le diagnostic : fichier, fonction, ligne, type du bug et explication |
 | `draft.md` | le brouillon de réponse à l'élève |
 | `rejection.md` | le rejet nétiquette, à la place du diagnostic et du brouillon |
 | `journal.jsonl` | un événement par étape, relié aux coûts par `call_id` |

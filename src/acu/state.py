@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from acu.netiquette import Violation
-from acu.schemas import Diagnostic, Draft, NetiquetteReview, Ticket
+from acu.schemas import Diagnostic, Draft, NetiquetteReview, Problem, Ticket
 
 
 class TicketState(TypedDict):
@@ -11,6 +11,7 @@ class TicketState(TypedDict):
     ticket: Ticket
     violations: list[Violation]
     review: NetiquetteReview | None
-    diagnostic: Diagnostic | None
+    problems: list[Problem]
+    diagnostics: list[Diagnostic | None]  # one per problem, None when not needed or failed
     draft: Draft | None
     out_dir: Path
