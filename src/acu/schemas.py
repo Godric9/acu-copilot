@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 ErrorType = Literal[
     "off-by-one",
@@ -187,6 +187,22 @@ class Draft(BaseModel):
         ...,
         description="Reply to the student, in French: hints only, never corrected code or the fix.",
     )
+
+
+class Decision(BaseModel):
+    """What the Assistant decides about a Draft. Written by a human (or --auto-approve), never by the model."""
+
+    action: Literal["approve", "edit", "reject"]
+    message: str | None = None  # the reply that replaces the Draft, for edit only
+    comment: str | None = None
+
+    @model_validator(mode="after")
+    def check_action(self) -> Self:
+        if self.action == "edit" and not (self.message or "").strip():
+            raise ValueError("une modification demande le texte modifié")
+        if self.action == "reject" and not (self.comment or "").strip():
+            raise ValueError("un rejet demande un commentaire")
+        return self
 
 
 if __name__ == "__main__":
