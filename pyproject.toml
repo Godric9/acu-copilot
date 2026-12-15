@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
     "langgraph>=1.2.24",
+    "langgraph-checkpoint-sqlite>=3.2.0",
     "ollama>=0.6.3",
     "pydantic>=2.14.4",
 ]
