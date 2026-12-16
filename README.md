@@ -44,14 +44,33 @@ docker compose run --rm app process data/exemples/T-001.eml --variant base --run
 docker compose run --rm app process data/exemples/T-002.eml
 ```
 
+## Valider le brouillon
+
+Le traitement s'arrête avant le brouillon final et affiche l'écran de validation. Un assistant reprend ensuite le ticket avec une décision (mêmes `--variant`, `--run` et `--out` que pour `process`) :
+
+```bash
+docker compose run --rm app review T-001                                # revoir l'écran de validation
+docker compose run --rm app review T-001 --approve                      # valider
+docker compose run --rm app review T-001 --edit runs/reponse.md         # remplacer par ce texte
+docker compose run --rm app review T-001 --reject "mauvaise fonction"   # rejeter : rien à envoyer
+```
+
+Avec Docker, le fichier de `--edit` doit être dans `runs/`, le dossier partagé avec le conteneur. `process --auto-approve` valide sans relecture humaine : c'est réservé aux campagnes d'évaluation.
+
+## Sorties
+
 Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
 
 | Fichier | Contenu |
 |---|---|
 | `netiquette_review.json` | les règles de nétiquette floues (objet, politesse, ton) que l'assistant doit relire ; jamais un rejet |
 | `problems.json` | les problèmes du ticket avec leur catégorie (`code`, `trace`, `notation`, `out_of_scope`) et, pour chaque problème à déboguer, le diagnostic : fichier, fonction, ligne, type du bug et explication |
-| `draft.md` | le brouillon de réponse à l'élève |
+| `proposal.md` | le brouillon proposé par l'agent, en attente de validation |
+| `decision.json` | la décision de l'assistant, avec son commentaire |
+| `draft.md` | la réponse finale, écrite seulement après validation ou modification |
 | `rejection.md` | le rejet nétiquette, à la place du diagnostic et du brouillon |
+| `journal.md` | le journal lisible : étapes faites, en cours, à faire |
+| `checkpoint.sqlite` | l'état du graphe en pause ; il contient le code de l'élève |
 | `journal.jsonl` | un événement par étape, relié aux coûts par `call_id` |
 | `runs/costs.csv` | une ligne par appel au modèle : tokens, latence, statut |
 
