@@ -133,7 +133,9 @@ def test_markdown_journal_shows_what_is_left(tmp_path, out_dir):
         ("Préparation de la validation", "faite"), ("Validation par l'Assistant", "en cours"), ("Écriture finale", "à faire"),
     ]
     resume(tmp_path, action="approve")
-    assert {state for _, state in rows(out_dir / "journal.md")} == {"faite"}
+    states = dict(rows(out_dir / "journal.md"))
+    assert states.pop("Exécution dans la sandbox") == "non nécessaire"  # the base variant has no tool
+    assert set(states.values()) == {"faite"}
 
     process_ticket(read_ticket(REJECTED_TICKET), tmp_path, chat=FakeServer())
     assert [name for name, _ in rows(out_dir.with_name("T-002") / "journal.md")] == [

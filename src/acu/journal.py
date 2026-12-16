@@ -11,6 +11,7 @@ STEPS = {
     "netiquette": "Nétiquette, règles formelles",
     "netiquette_review": "Nétiquette, règles floues",
     "classify": "Classification en Problèmes",
+    "investigate": "Exécution dans la sandbox",
     "diagnose": "Diagnostic",
     "draft": "Rédaction du Brouillon",
     "prepare": "Préparation de la validation",

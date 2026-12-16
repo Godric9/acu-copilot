@@ -8,9 +8,11 @@ from acu.netiquette import check, rejection_message
 from acu.nodes.classify import FALLBACK_PROBLEM, make_classify_node
 from acu.nodes.diagnose import make_diagnose_node
 from acu.nodes.draft import DRAFT_FALLBACK, make_draft_node
+from acu.nodes.investigate import make_investigate_node
 from acu.nodes.netiquette_review import make_netiquette_review_node
 from acu.nodes.validate import make_validate_node
 from acu.state import TicketState
+from acu.tools import ToolClient
 
 
 def make_read_node(journal: Journal):
@@ -68,6 +70,8 @@ def missing_parts(state: TicketState) -> list[str]:
         missing.append("revue de la nétiquette")
     if state["problems"] == [FALLBACK_PROBLEM]:
         missing.append("classification")
+    if any(run.status == "unreachable" for run in state["tool_runs"]):
+        missing.append("exécution du code")
     for i, (problem, diagnostic) in enumerate(zip(state["problems"], state["diagnostics"]), start=1):
         if problem.needs_diagnostic() and diagnostic is None:
             missing.append(f"Diagnostic du problème {i}")
@@ -119,12 +123,16 @@ def make_write_node(journal: Journal):
     return write
 
 
-def build_graph(client: ModelClient, journal: Journal, auto_approve: bool = False, checkpointer=None):
+def build_graph(
+    client: ModelClient, journal: Journal, auto_approve: bool = False, checkpointer=None, tools: ToolClient | None = None
+):
     """
     Wire the workflow. Two branches: the formal Netiquette check, then whether any Problem needs a Diagnostic.
 
     START -> read -> netiquette -> netiquette_review -> classify -> diagnose -> draft -> prepare -> validate -> write -> END
                      netiquette -> reject -> END          classify -> draft
+
+    With tools, investigate runs the student's code in the sandbox just before diagnose.
 
     validate pauses the graph until the Assistant decides. The pause needs a checkpointer, auto_approve does not.
     """
@@ -145,7 +153,12 @@ def build_graph(client: ModelClient, journal: Journal, auto_approve: bool = Fals
     graph.add_conditional_edges("netiquette", after_netiquette, ["reject", "netiquette_review"])
     graph.add_edge("reject", END)
     graph.add_edge("netiquette_review", "classify")
-    graph.add_conditional_edges("classify", after_classify, ["diagnose", "draft"])
+    before_diagnose = "diagnose"
+    if tools:
+        before_diagnose = "investigate"
+        graph.add_node("investigate", make_investigate_node(client, tools, journal))
+        graph.add_edge("investigate", "diagnose")
+    graph.add_conditional_edges("classify", after_classify, {"diagnose": before_diagnose, "draft": "draft"})
     graph.add_edge("diagnose", "draft")
     graph.add_edge("draft", "prepare")
     graph.add_edge("prepare", "validate")

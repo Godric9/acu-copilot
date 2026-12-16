@@ -1,7 +1,7 @@
 from acu.journal import Journal
 from acu.model import ModelClient
 from acu.prompts import load_prompt
-from acu.schemas import Diagnostic, Problem, Ticket
+from acu.schemas import Diagnostic, Problem, Ticket, ToolRun
 from acu.state import TicketState
 from acu.ticket import numerate
 
@@ -15,6 +15,15 @@ def problem_block(problem: Problem) -> str:
 def code_blocks(ticket: Ticket) -> str:
     """Every attached .c file, numbered, each in its own <code> tag."""
     return "\n\n".join(f'<code file="{name}">\n{numerate(code)}\n</code>' for name, code in ticket.code_files.items())
+
+
+def execution_blocks(runs: list[ToolRun]) -> str:
+    """What the sandbox showed about one Problem: nothing when the code was not run."""
+    blocks = []
+    for run in runs:
+        test = f"<test_program>\n{run.test_code}\n</test_program>\n" if run.test_code else ""
+        blocks.append(f'<execution tool="{run.tool}" status="{run.status}">\n{test}{run.output}\n</execution>')
+    return "\n\n".join(blocks)
 
 
 def make_diagnose_node(client: ModelClient, journal: Journal):
@@ -31,13 +40,14 @@ def make_diagnose_node(client: ModelClient, journal: Journal):
             if not ticket.code_files:
                 journal.event("diagnose", "error", None, f"{label} : aucun fichier .c joint")
                 continue
-            messages = [
-                {"role": "system", "content": load_prompt("diagnose")},
-                {
-                    "role": "user",
-                    "content": f"{problem_block(problem)}\n\n{code_blocks(ticket)}\n\n<trace>\n{ticket.trace}\n</trace>",
-                },
-            ]
+            system = load_prompt("diagnose")
+            question = f"{problem_block(problem)}\n\n{code_blocks(ticket)}\n\n<trace>\n{ticket.trace}\n</trace>"
+            # A refused call says nothing about the student's code.
+            runs = [r for r in state["tool_runs"] if r.problem == i + 1 and r.status not in ("refused", "unreachable")]
+            if runs:
+                system += load_prompt("diagnose_tools")
+                question += f"\n\n{execution_blocks(runs)}"
+            messages = [{"role": "system", "content": system}, {"role": "user", "content": question}]
             result = client.call(messages, Diagnostic, ticket.id, "diagnose", think=True)
 
             if result.status == "ok":

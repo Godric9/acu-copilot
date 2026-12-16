@@ -198,6 +198,17 @@ class NetiquetteReview(BaseModel):
     failures: list[FuzzyFailure]
 
 
+class ToolRun(BaseModel):
+    """One call to a tool of the sandbox, and its result."""
+
+    problem: int  # position in the Ticket, from 1
+    tool: str
+    # The statuses of sandbox.Execution, plus: refused (the call was not allowed) and unreachable (no sandbox).
+    status: Literal["ok", "compile_error", "failed", "crash", "timeout", "refused", "unreachable"]
+    test_code: str = ""
+    output: str = ""
+
+
 class Draft(BaseModel):
     """
     The draft proposed by the agent to the student ticket.

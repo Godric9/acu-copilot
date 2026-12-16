@@ -144,9 +144,9 @@ def test_incomplete_run_is_left_out(tmp_path, folder):
 
 def test_variants_are_measured_side_by_side(tmp_path, folder):
     campaign(folder, tmp_path / "runs", *TRACE_OK, *NOTATION_OK)
-    campaign(folder, tmp_path / "runs", *TRACE_OK, *NOTATION_WRONG, variant="other")
+    campaign(folder, tmp_path / "runs", *TRACE_OK, *NOTATION_WRONG, variant="base-other")
     summary = summarize(collect_results(load_cases(folder), tmp_path / "runs"))
-    assert [summary[v]["success_rate"]["mean"] for v in ("base", "other")] == [1, 0.6667]
+    assert [summary[v]["success_rate"]["mean"] for v in ("base", "base-other")] == [1, 0.6667]
 
 
 def test_retry_replaces_the_failed_attempt(tmp_path, folder):
