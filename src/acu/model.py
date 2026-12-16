@@ -6,11 +6,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Callable, Literal
 
 import httpx
 import ollama
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from acu.journal import Journal
 
@@ -32,6 +32,7 @@ COST_COLUMNS = [
 ENDPOINT = "ollama/chat"
 MODEL = "qwen3:8b"
 FALLBACK_MODEL = "llama3.2"
+MAX_TOOL_TOKENS = 1500  # a test program is short; without a limit, one answer never ended
 MAX_ATTEMPTS = 3  # per step of the workflow: the last one goes to the fallback model
 # The longest Diagnostic seen took 130 s on a Mac GPU; a CPU needs more, hence the variable.
 TIMEOUT_S = float(os.environ.get("ACU_TIMEOUT_S", 300))
@@ -58,8 +59,16 @@ def with_schema(messages: list[dict], schema_json: dict) -> list[dict]:
 
 
 @dataclass(frozen=True)
+class ToolCall:
+    """A tool the model wants to run, with the arguments it chose. Nothing is checked yet."""
+
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class CallResult:
-    value: BaseModel | None
+    value: Any  # what the caller asked for: an instance of the schema, or a list of ToolCall
     status: Status
     call_id: str
     error: str | None
@@ -116,10 +125,35 @@ class ModelClient:
         Returns:
             A CallResult. value is None unless status is "ok".
         """
+        schema_json = schema.model_json_schema()
+        request = {"messages": with_schema(messages, schema_json), "format": schema_json, "think": think}
+        return self._try(request, lambda r: schema.model_validate_json(r["message"]["content"]), scenario_id, step)
+
+    def choose_tools(self, messages: list[dict], tools: list[dict], scenario_id: str, step: str) -> CallResult:
+        """
+        Let the model choose which tools to run next.
+
+        Returns:
+            A CallResult whose value is the list of ToolCall, empty when the model has seen enough.
+        """
+
+        def read(response) -> list[ToolCall]:
+            if response.get("done_reason") == "length":
+                raise ValueError(f"tool call cut after {MAX_TOOL_TOKENS} tokens")
+            calls = response["message"].get("tool_calls") or []
+            return [ToolCall(c["function"]["name"], dict(c["function"]["arguments"])) for c in calls]
+
+        request = {"messages": messages, "tools": tools, "think": False, "options": {"num_predict": MAX_TOOL_TOKENS}}
+        return self._try(request, read, scenario_id, step)
+
+    def _try(self, request: dict, read: Callable, scenario_id: str, step: str) -> CallResult:
+        """Send the request until read() accepts the answer, at most MAX_ATTEMPTS times."""
         for attempt in range(1, MAX_ATTEMPTS + 1):
-            model = FALLBACK_MODEL if attempt == MAX_ATTEMPTS else self.model
-            # llama3.2 refuses a request with think=true (HTTP 400).
-            result = self._attempt(model, messages, schema, scenario_id, step, think and model == self.model, attempt)
+            model = self.model
+            if attempt == MAX_ATTEMPTS:
+                # llama3.2 refuses a request with think=true (HTTP 400).
+                model, request = FALLBACK_MODEL, {**request, "think": False}
+            result = self._attempt(model, request, read, scenario_id, step, attempt)
             if result.status == "ok" or attempt == MAX_ATTEMPTS:
                 return result
             # First line only: a ValidationError can quote the model's whole answer.
@@ -127,14 +161,7 @@ class ModelClient:
             self.journal.event(step, "retry", result.call_id, f"essai {attempt} sur {MAX_ATTEMPTS} raté ({model}), {reason}")
 
     def _attempt(
-        self,
-        model: str,
-        messages: list[dict],
-        schema: type[BaseModel],
-        scenario_id: str,
-        step: str,
-        think: bool,
-        attempt: int,
+        self, model: str, request: dict, read: Callable, scenario_id: str, step: str, attempt: int
     ) -> CallResult:
         """Call the model once and log the cost row."""
         # Defaults describe a failed call: a branch that forgets to set them reports an error.
@@ -149,13 +176,7 @@ class ModelClient:
         start = time.perf_counter()
         response = None
         try:
-            schema_json = schema.model_json_schema()
-            response = self.chat(
-                model=model,
-                messages=with_schema(messages, schema_json),
-                format=schema_json,
-                think=think,
-            )
+            response = self.chat(model=model, **request)
         except Exception as e:  # report, never raise
             error = f"{type(e).__name__}: {e}"
             if isinstance(e, httpx.TimeoutException):
@@ -169,9 +190,9 @@ class ModelClient:
             prompt_tokens = response.get("prompt_eval_count") or 0
             completion_tokens = response.get("eval_count") or 0
             try:
-                value = schema.model_validate_json(response["message"]["content"])
+                value = read(response)
                 status = "ok"
-            except ValidationError as e:
+            except ValueError as e:  # a pydantic ValidationError is a ValueError
                 status = "invalid_json"
                 error = str(e)
 
@@ -188,7 +209,7 @@ class ModelClient:
                 "total_tokens": prompt_tokens + completion_tokens,
                 "latency_ms": latency_ms,
                 "status": status,
-                "notes": f"step={step} think={str(think).lower()}" + (f" attempt={attempt}" if attempt > 1 else ""),
+                "notes": f"step={step} think={str(request["think"]).lower()}" + (f" attempt={attempt}" if attempt > 1 else ""),
                 "variant": self.variant,
                 "run": self.run,
             }
