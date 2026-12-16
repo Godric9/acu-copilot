@@ -6,6 +6,7 @@ services:
       target: app
     environment:
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+      ACU_TIMEOUT_S: ${ACU_TIMEOUT_S:-300}
     extra_hosts:
       - "host.docker.internal:host-gateway"  # makes the host reachable on Linux too
     volumes:

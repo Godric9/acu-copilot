@@ -7,14 +7,14 @@ Projet étudiant (EPITA SCIA, module agentique). Non affilié aux ACU ni à l'EP
 ## Prérequis
 
 - Docker et Docker Compose
-- Sur Mac : [Ollama](https://ollama.com) installé sur la machine, avec le modèle `qwen3:8b`
+- Sur Mac : [Ollama](https://ollama.com) installé sur la machine, avec les modèles `qwen3:8b` et `llama3.2` (secours)
 
 ## Lancer sur Mac
 
 Le conteneur utilise l'Ollama de la machine hôte (les GPU Apple ne sont pas accessibles depuis Docker).
 
 ```bash
-ollama pull qwen3:8b
+ollama pull qwen3:8b && ollama pull llama3.2
 mkdir -p runs
 docker compose build
 docker compose up app
@@ -22,16 +22,17 @@ docker compose up app
 
 ## Lancer sur Linux
 
-Ollama tourne dans un conteneur (profil `linux`). Le premier lancement télécharge le modèle, environ 5 Go.
+Ollama tourne dans un conteneur (profil `linux`). Le premier lancement télécharge les deux modèles, environ 7 Go.
 
 ```bash
 mkdir -p runs
 docker compose --profile linux up -d ollama
 docker compose exec ollama ollama pull qwen3:8b
+docker compose exec ollama ollama pull llama3.2
 OLLAMA_HOST=http://ollama:11434 docker compose up app
 ```
 
-Le service Ollama tourne sur CPU par défaut : un Diagnostic peut alors prendre plusieurs minutes.
+Le service Ollama tourne sur CPU par défaut : un Diagnostic peut alors prendre plusieurs minutes. Si des appels dépassent le délai, l'augmenter : `ACU_TIMEOUT_S=1200 docker compose up app`.
 
 ## Traiter un autre Ticket
 
@@ -56,6 +57,12 @@ docker compose run --rm app review T-001 --reject "mauvaise fonction"   # rejete
 ```
 
 Avec Docker, le fichier de `--edit` doit être dans `runs/`, le dossier partagé avec le conteneur. `process --auto-approve` valide sans relecture humaine : c'est réservé aux campagnes d'évaluation.
+
+## Quand le modèle échoue
+
+Un appel échoue s'il dépasse 300 secondes (`ACU_TIMEOUT_S`), si le serveur renvoie une erreur ou si la réponse ne respecte pas le format attendu. Chaque étape a droit à trois essais : deux avec `qwen3:8b`, puis un avec `llama3.2`. Chaque essai a sa ligne dans `costs.csv` (`attempt=2` et `attempt=3` dans `notes`) et dans le journal.
+
+Si les trois essais échouent, le ticket continue quand même. L'écran de validation et le journal indiquent alors « résultat partiel » et les étapes à reprendre à la main.
 
 ## Sorties
 
