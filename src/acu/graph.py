@@ -9,6 +9,7 @@ from acu.nodes.classify import make_classify_node
 from acu.nodes.diagnose import make_diagnose_node
 from acu.nodes.draft import make_draft_node
 from acu.nodes.netiquette_review import make_netiquette_review_node
+from acu.nodes.validate import make_validate_node
 from acu.state import TicketState
 
 
@@ -60,10 +61,10 @@ def after_classify(state: TicketState) -> str:
     return "diagnose" if any(p.needs_diagnostic() for p in state["problems"]) else "draft"
 
 
-def make_write_node(journal: Journal):
-    """Build the node that writes the outputs for the Assistant: netiquette_review.json, problems.json and draft.md."""
+def make_prepare_node(journal: Journal):
+    """Build the node that writes what the Assistant reads before deciding. Nothing here is a final reply."""
 
-    def write(state: TicketState) -> dict:
+    def prepare(state: TicketState) -> dict:
         out_dir = state["out_dir"]
         out_dir.mkdir(parents=True, exist_ok=True)
         review = state["review"]
@@ -76,19 +77,38 @@ def make_write_node(journal: Journal):
             for p, d in zip(state["problems"], state["diagnostics"])
         ]
         (out_dir / "problems.json").write_text(json.dumps(problems, indent=2, ensure_ascii=False), encoding="utf-8")
-        (out_dir / "draft.md").write_text(state["draft"].message + "\n", encoding="utf-8")
-        journal.event("write", "ok", summary=f"netiquette_review.json, problems.json et draft.md écrits dans {out_dir}")
+        (out_dir / "proposal.md").write_text(state["draft"].message + "\n", encoding="utf-8")
+        journal.event("prepare", "ok", summary="netiquette_review.json, problems.json et proposal.md écrits")
+        return {}
+
+    return prepare
+
+
+def make_write_node(journal: Journal):
+    """Build the node that records the Decision, and writes the final draft.md unless the Assistant rejected it."""
+
+    def write(state: TicketState) -> dict:
+        out_dir, decision = state["out_dir"], state["decision"]
+        (out_dir / "decision.json").write_text(decision.model_dump_json(indent=2), encoding="utf-8")
+        if decision.action == "reject":
+            journal.event("write", "ok", summary="decision.json écrit, aucun Brouillon final")
+            return {}
+        message = decision.message if decision.action == "edit" else state["draft"].message
+        (out_dir / "draft.md").write_text(message.rstrip("\n") + "\n", encoding="utf-8")
+        journal.event("write", "ok", summary="decision.json et draft.md écrits")
         return {}
 
     return write
 
 
-def build_graph(client: ModelClient, journal: Journal):
+def build_graph(client: ModelClient, journal: Journal, auto_approve: bool = False, checkpointer=None):
     """
     Wire the workflow. Two branches: the formal Netiquette check, then whether any Problem needs a Diagnostic.
 
-    START -> read -> netiquette -> netiquette_review -> classify -> diagnose -> draft -> write -> END
+    START -> read -> netiquette -> netiquette_review -> classify -> diagnose -> draft -> prepare -> validate -> write -> END
                      netiquette -> reject -> END          classify -> draft
+
+    validate pauses the graph until the Assistant decides. The pause needs a checkpointer, auto_approve does not.
     """
     graph = StateGraph(TicketState)
     graph.add_node("read", make_read_node(journal))
@@ -98,6 +118,8 @@ def build_graph(client: ModelClient, journal: Journal):
     graph.add_node("classify", make_classify_node(client, journal))
     graph.add_node("diagnose", make_diagnose_node(client, journal))
     graph.add_node("draft", make_draft_node(client, journal))
+    graph.add_node("prepare", make_prepare_node(journal))
+    graph.add_node("validate", make_validate_node(journal, auto_approve))
     graph.add_node("write", make_write_node(journal))
 
     graph.add_edge(START, "read")
@@ -107,6 +129,8 @@ def build_graph(client: ModelClient, journal: Journal):
     graph.add_edge("netiquette_review", "classify")
     graph.add_conditional_edges("classify", after_classify, ["diagnose", "draft"])
     graph.add_edge("diagnose", "draft")
-    graph.add_edge("draft", "write")
+    graph.add_edge("draft", "prepare")
+    graph.add_edge("prepare", "validate")
+    graph.add_edge("validate", "write")
     graph.add_edge("write", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)

@@ -42,7 +42,7 @@ class FakeServer:
 
 def run(tmp_path, *answers):
     server = FakeServer(*answers)
-    state = process_ticket(read_ticket(TICKET), tmp_path, chat=server)
+    state = process_ticket(read_ticket(TICKET), tmp_path, chat=server, auto_approve=True)
     out_dir = tmp_path / "base" / "run1" / "T-001"
     events = [json.loads(line) for line in (out_dir / "journal.jsonl").read_text().splitlines()]
     with (tmp_path / "costs.csv").open() as f:
@@ -83,7 +83,8 @@ def test_ticket_processed_end_to_end(tmp_path):
     # One Journal event per step, linked to the cost rows by call_id
     assert [(e["step"], e["status"]) for e in events] == [
         ("read", "ok"), ("netiquette", "ok"), ("netiquette_review", "ok"),
-        ("classify", "ok"), ("diagnose", "ok"), ("draft", "ok"), ("write", "ok"),
+        ("classify", "ok"), ("diagnose", "ok"), ("draft", "ok"),
+        ("prepare", "ok"), ("validate", "ok"), ("write", "ok"),
     ]
     assert [e["call_id"] for e in events if e["call_id"]] == [r["call_id"] for r in costs]
 
@@ -100,7 +101,8 @@ def test_server_down_gives_partial_result(tmp_path):
     assert "à la main" in (out_dir / "draft.md").read_text()
     assert [(e["step"], e["status"]) for e in events] == [
         ("read", "ok"), ("netiquette", "ok"), ("netiquette_review", "error"),
-        ("classify", "partial"), ("diagnose", "error"), ("draft", "partial"), ("write", "ok"),
+        ("classify", "partial"), ("diagnose", "error"), ("draft", "partial"),
+        ("prepare", "ok"), ("validate", "ok"), ("write", "ok"),
     ]
     # The failed calls are logged; the fallback draft makes no call
     assert len(server.requests) == 3
@@ -119,7 +121,7 @@ def test_rerun_replaces_the_journal(tmp_path):
     run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
     _, _, _, events, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
 
-    assert len(events) == 7   # not 14: the Journal describes the last run only
+    assert len(events) == 9   # not 18: the Journal describes the last run only
     assert len(costs) == 8    # costs keep both runs: every call was paid for
 
 

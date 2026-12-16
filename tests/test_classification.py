@@ -37,7 +37,7 @@ def classify(*problems):
 def run(tmp_path, mail_path, *answers):
     server = FakeServer(*answers)
     ticket = read_ticket(mail_path)
-    state = process_ticket(ticket, tmp_path / "runs", chat=server)
+    state = process_ticket(ticket, tmp_path / "runs", chat=server, auto_approve=True)
     out_dir = tmp_path / "runs" / "base" / "run1" / ticket.id
     events = [json.loads(line) for line in (out_dir / "journal.jsonl").read_text().splitlines()]
     with (tmp_path / "runs" / "costs.csv").open() as f:
@@ -59,7 +59,7 @@ def test_question_without_debugging_gets_a_fixed_answer(tmp_path, no_attachment,
     assert state["violations"] == []
     assert (out_dir / "draft.md").read_text().strip() == answer
     # No Diagnostic and no draft call: the classify router goes straight to the Draft
-    assert [e["step"] for e in events] == ["read", "netiquette", "netiquette_review", "classify", "draft", "write"]
+    assert [e["step"] for e in events] == ["read", "netiquette", "netiquette_review", "classify", "draft", "prepare", "validate", "write"]
     assert [r["notes"] for r in costs] == ["step=netiquette_review think=false", "step=classify think=false"]
     [saved] = json.loads((out_dir / "problems.json").read_text())
     assert saved["category"] == category and saved["diagnostic"] is None

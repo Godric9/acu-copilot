@@ -58,7 +58,7 @@ def model_down(**request):
 def process(tmp_path, mail: str):
     path = tmp_path / "T-100.eml"
     path.write_text(mail, encoding="utf-8")
-    state = process_ticket(read_ticket(path), tmp_path / "runs", chat=model_down)
+    state = process_ticket(read_ticket(path), tmp_path / "runs", chat=model_down, auto_approve=True)
     out_dir = tmp_path / "runs" / "base" / "run1" / "T-100"
     events = [json.loads(line) for line in (out_dir / "journal.jsonl").read_text().splitlines()]
     return state, out_dir, events
@@ -70,7 +70,7 @@ def test_compliant_ticket_goes_on(tmp_path, mail):
 
     assert state["violations"] == []
     assert not (out_dir / "rejection.md").exists()
-    assert [e["step"] for e in events] == ["read", "netiquette", "netiquette_review", "classify", "diagnose", "draft", "write"]
+    assert [e["step"] for e in events] == ["read", "netiquette", "netiquette_review", "classify", "diagnose", "draft", "prepare", "validate", "write"]
 
 
 @pytest.mark.parametrize("rule, mail", NON_COMPLIANT_TICKETS.items(), ids=NON_COMPLIANT_TICKETS.keys())
