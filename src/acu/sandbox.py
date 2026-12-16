@@ -24,6 +24,7 @@ MAX_OUTPUT = 2000  # characters given back to the model
 LIMITS = ["choom", "-n", "1000", "--", "prlimit", f"--cpu={RUN_TIMEOUT_S}", "--core=0", f"--fsize={1 << 20}", "--nproc=8"]
 STUDENT = {"user": 65534, "group": 65534, "extra_groups": []}  # nobody: cannot stop the server nor reach its socket
 FILE_NAME = re.compile(r"(?!acu_)\w[\w.-]*\.c")  # acu_ is for our own files
+FRAME = re.compile(r"^\s+#\d+ 0x")
 OUR_FRAME = re.compile(r"^\s+#\d+ 0x\w+ in (\w+ [\w.-]+\.c:\d+)")
 ONE_AT_A_TIME = threading.Lock()  # kill_student() would stop the program of another call
 
@@ -47,7 +48,7 @@ def short_report(output: str) -> str:
     for line in output.splitlines():
         if line.startswith(("SUMMARY:", "Shadow bytes")):
             break
-        if line.lstrip().startswith("#"):
+        if FRAME.match(line):
             frame = OUR_FRAME.match(line)
             if not frame:
                 continue  # a frame of the C library or of the sanitizer
@@ -79,7 +80,9 @@ def execute(command: list[str], folder: Path, timeout_s: int) -> tuple[int | Non
         kill_student()
         process.wait()
     text = log.read_bytes().decode("utf-8", errors="replace").replace(f"{folder}/", "")
-    return code, short_report(text)[:MAX_OUTPUT]
+    if code == SANITIZER_EXIT:  # otherwise the text is what the program printed: keep it exact
+        text = short_report(text)
+    return code, text[:MAX_OUTPUT]
 
 
 def write_files(files: dict[str, str], folder: Path) -> None:
@@ -117,8 +120,9 @@ def run_test(files: dict[str, str], test_code: str) -> Execution:
         (folder / "acu_test.c").write_text(test_code + "\n", encoding="utf-8")
         includes = "\n".join(f'#include "{name}"' for name in files)
         (folder / "acu_main.c").write_text(
-            f'#define main student_main\n{includes}\n#undef main\n#include "acu_test.c"\n', encoding="utf-8"
+            f'#define main student_main\n{includes}\n#undef main\n#include <stdio.h>\n#include "acu_test.c"\n', encoding="utf-8"
         )
+        # <stdio.h> comes after the student's files: compile_code() must still see that they forgot it.
         # gnu99 and no warning: compile_code() judges the student's code, this one only has to run it.
         command = ["gcc", "-std=gnu99", "-w", *SANITIZERS, "acu_main.c", "-o", "acu_main"]
         code, output = execute(command, folder, COMPILE_TIMEOUT_S)

@@ -20,7 +20,13 @@ def test_compilation_uses_the_epita_flags():
 
 def test_program_calls_the_student_function():
     result = run_test(ONE, '#include <stdio.h>\nint main(void) { printf("%d\\n", one()); return 0; }')
-    assert (result.status, result.output) == ("ok", "1")
+    assert (result.status, result.output) == ("ok", "1\n")
+
+
+def test_printed_text_is_kept_exact():
+    drawing = {"a.c": '#include <stdio.h>\nvoid draw(void)\n{\n    puts("\\n  #\\n ###\\n====");\n}\n'}
+    # No #include in the program: the model often forgets <stdio.h>
+    assert run_test(drawing, 'int main(void) { draw(); printf("end"); return 0; }').output == "\n  #\n ###\n====\nend"
 
 
 def test_non_zero_exit_is_not_a_crash():
