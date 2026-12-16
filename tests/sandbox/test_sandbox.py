@@ -29,6 +29,15 @@ def test_printed_text_is_kept_exact():
     assert run_test(drawing, 'int main(void) { draw(); printf("end"); return 0; }').output == "\n  #\n ###\n====\nend"
 
 
+def test_text_printed_before_a_crash_is_kept():
+    for crash, kind in (("int *p = 0; *p = 1;", "null pointer"), ("for (;;);", "before")):
+        result = run_test(ONE, f'int main(void) {{ printf("before"); {crash} return 0; }}')
+        assert "before" in result.output and kind in result.output
+    long = 'int main(void) { for (int i = 0; i < 9999; i++) putchar(48); int *p = 0; return *p; }'
+    result = run_test(ONE, long)
+    assert "null pointer" in result.output and len(result.output) < 2100
+
+
 def test_non_zero_exit_is_not_a_crash():
     assert run_test(ONE, "int main(void) { return one(); }").status == "failed"
 

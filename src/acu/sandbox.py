@@ -26,6 +26,8 @@ STUDENT = {"user": 65534, "group": 65534, "extra_groups": []}  # nobody: cannot 
 FILE_NAME = re.compile(r"(?!acu_)\w[\w.-]*\.c")  # acu_ is for our own files
 FRAME = re.compile(r"^\s+#\d+ 0x")
 OUR_FRAME = re.compile(r"^\s+#\d+ 0x\w+ in (\w+ [\w.-]+\.c:\d+)")
+# Without this, a program that crashes loses what it printed before.
+UNBUFFERED = "__attribute__((constructor)) static void acu_unbuffered(void) { setvbuf(stdout, 0, _IONBF, 0); }"
 ONE_AT_A_TIME = threading.Lock()  # kill_student() would stop the program of another call
 
 
@@ -82,7 +84,9 @@ def execute(command: list[str], folder: Path, timeout_s: int) -> tuple[int | Non
     text = log.read_bytes().decode("utf-8", errors="replace").replace(f"{folder}/", "")
     if code == SANITIZER_EXIT:  # otherwise the text is what the program printed: keep it exact
         text = short_report(text)
-    return code, text[:MAX_OUTPUT]
+    if len(text) > MAX_OUTPUT:  # keep both ends: a sanitizer report comes last
+        text = f"{text[: MAX_OUTPUT // 2]}\n[...]\n{text[-MAX_OUTPUT // 2 :]}"
+    return code, text
 
 
 def write_files(files: dict[str, str], folder: Path) -> None:
@@ -116,13 +120,17 @@ def run_test(files: dict[str, str], test_code: str) -> Execution:
         folder = Path(tmp)
         write_files(files, folder)
         # The model often includes the student's file again: blank the line, so the line numbers stay right.
-        test_code = re.sub(r'^\s*#\s*include\s*"([^"\n]+)"', lambda m: "" if m[1] in files else m[0], test_code, flags=re.M)
+        test_code = re.sub(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', lambda m: "" if m[1] in files else m[0], test_code, flags=re.M)
         (folder / "acu_test.c").write_text(test_code + "\n", encoding="utf-8")
-        includes = "\n".join(f'#include "{name}"' for name in files)
-        (folder / "acu_main.c").write_text(
-            f'#define main student_main\n{includes}\n#undef main\n#include <stdio.h>\n#include "acu_test.c"\n', encoding="utf-8"
-        )
-        # <stdio.h> comes after the student's files: compile_code() must still see that they forgot it.
+        main_file = [
+            "#define main student_main",
+            *(f'#include "{name}"' for name in files),
+            "#undef main",
+            "#include <stdio.h>",  # after the student's files: compile_code() must still see that they forgot it
+            UNBUFFERED,
+            '#include "acu_test.c"',
+        ]
+        (folder / "acu_main.c").write_text("\n".join(main_file) + "\n", encoding="utf-8")
         # gnu99 and no warning: compile_code() judges the student's code, this one only has to run it.
         command = ["gcc", "-std=gnu99", "-w", *SANITIZERS, "acu_main.c", "-o", "acu_main"]
         code, output = execute(command, folder, COMPILE_TIMEOUT_S)
