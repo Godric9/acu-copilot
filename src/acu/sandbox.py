@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+SOCKET = Path(os.environ.get("ACU_SANDBOX_SOCKET", "/run/acu/sandbox.sock"))
 EPITA_FLAGS = ["-Wall", "-Wextra", "-Werror", "-std=c99"]
 # Stop at the first invalid read, write or overflow, and name its line.
 SANITIZERS = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]

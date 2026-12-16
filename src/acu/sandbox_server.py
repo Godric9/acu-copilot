@@ -1,7 +1,5 @@
 """MCP server of the sandbox: the only door to the execution of the student's code."""
 
-import os
-from pathlib import Path
 from typing import Annotated
 
 import uvicorn
@@ -9,9 +7,8 @@ from mcp.server import MCPServer
 from pydantic import Field
 
 from acu import sandbox
-from acu.sandbox import Execution
+from acu.sandbox import SOCKET, Execution
 
-SOCKET = Path(os.environ.get("ACU_SANDBOX_SOCKET", "/run/acu/sandbox.sock"))
 server = MCPServer("acu-sandbox")
 
 Files = Annotated[dict[str, str], Field(description="The student's .c files: name and content.")]
