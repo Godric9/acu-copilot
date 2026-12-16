@@ -4,6 +4,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from acu.campaign import collect_results, print_summary, run_campaign, summarize, write_results
+from acu.evaluate import load_cases
 from acu.process import process_ticket, resume_ticket, ticket_dir
 from acu.schemas import Decision
 from acu.ticket import read_ticket
@@ -52,11 +54,13 @@ def main(argv: list[str] | None = None) -> None:
     action.add_argument("--approve", action="store_true", help="valide le Brouillon tel quel")
     action.add_argument("--edit", type=Path, metavar="FICHIER", help="remplace le Brouillon par le texte de ce fichier")
     action.add_argument("--reject", metavar="COMMENTAIRE", help="rejette le Brouillon, avec la raison")
+    campaign = commands.add_parser("campaign", help="traite un jeu de Tickets annotés plusieurs fois et mesure l'Agent")
+    campaign.add_argument("folder", type=Path, help="dossier des Tickets : un .eml et un .json de même nom par Ticket")
+    campaign.add_argument("--out", type=Path, default=Path("runs"), help="dossier des sorties (défaut : runs)")
+    campaign.add_argument("--variant", default="base", help="configuration mesurée (défaut : base)")
+    campaign.add_argument("--runs", type=int, default=3, help="nombre de lancers (défaut : 3)")
     args = parser.parse_args(argv)
-    if args.command == "process":
-        run_process(args)
-    else:
-        run_review(args)
+    {"process": run_process, "review": run_review, "campaign": run_evaluation}[args.command](args)
 
 
 def run_process(args: argparse.Namespace) -> None:
@@ -113,3 +117,20 @@ def run_review(args: argparse.Namespace) -> None:
     else:
         print(f"Réponse finale : {out_dir / 'draft.md'}")
     print(f"Journal    : {out_dir / 'journal.md'}")
+
+
+def run_evaluation(args: argparse.Namespace) -> None:
+    try:
+        # The whole set is checked first: a wrong annotation must not stop the campaign after an hour.
+        cases = load_cases(args.folder)
+        run_campaign(cases, args.out, args.variant, args.runs)
+    except (OSError, ValueError) as e:  # ConnectionError is an OSError
+        sys.exit(f"Campagne arrêtée : {e}\nCe qui est déjà mesuré est gardé : la même commande reprend où elle s'est arrêtée.")
+
+    rows = collect_results(cases, args.out)
+    if not rows:
+        sys.exit("Aucun lancer complet à mesurer")
+    summary = summarize(rows)
+    write_results(rows, summary, args.out)
+    print_summary(summary)
+    print(f"\nDétail   : {args.out / 'results.csv'}\nMétriques : {args.out / 'metrics.json'}")
