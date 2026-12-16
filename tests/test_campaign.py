@@ -11,8 +11,10 @@ from acu.cli import main, process_ticket
 from acu.evaluate import load_cases
 from acu.model import MAX_ATTEMPTS
 from acu.ticket import read_ticket
+from acu.tools import ToolClient
 from test_classification import NO_ATTACHMENT, classify, problem
 from test_process_ticket import CLASSIFY_TRACE, DIAGNOSTIC, DRAFT, REVIEW_F04, REVIEW_OK, TICKET, FakeServer
+from test_tools import FakeSandbox
 
 TRUTHS = {
     "T-001": {"netiquette": [], "problems": [{
@@ -155,3 +157,19 @@ def test_retry_replaces_the_failed_attempt(tmp_path, folder):
     assert metrics["failure_rate"]["mean"] == 0  # the second attempt was right
     assert metrics["attempts_per_step"]["mean"] == 1.1667  # 7 calls for 6 steps
     assert metrics["tokens_per_ticket"]["mean"] == 1843.3333  # 7 x 790 / 3: the failed call is paid for
+
+
+def test_tools_variant_stops_without_its_sandbox(tmp_path, folder, monkeypatch):
+    monkeypatch.setattr("acu.tools.SOCKET", tmp_path / "nothing.sock")
+    with pytest.raises(ConnectionError, match="sandbox.*T-001"):
+        campaign(folder, tmp_path / "runs", *TRACE_OK, variant="tools")
+    assert list((tmp_path / "runs").rglob("observation.json")) == []
+
+
+def test_results_name_the_tools_used(tmp_path, folder):
+    sandbox = FakeSandbox({"status": "ok", "output": ""})
+    cases = load_cases(folder)
+    # One model answer more than base for T-001: no tool call, so the investigation ends after the compilation
+    server = FakeServer(*TRACE_OK[:2], "done", *TRACE_OK[2:], *NOTATION_OK)
+    run_campaign(cases, tmp_path / "runs", "tools", 1, chat=server, tools=ToolClient(sandbox.server))
+    assert [row["tools"] for row in collect_results(cases, tmp_path / "runs")] == ["compile_code ok", "", ""]

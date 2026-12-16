@@ -9,6 +9,7 @@ from statistics import mean, stdev
 from acu.evaluate import Case, score
 from acu.model import ollama_chat
 from acu.process import process_ticket, ticket_dir
+from acu.tools import ToolClient
 
 # name in metrics.json: (label, factor, unit) for the screen
 METRICS = {
@@ -34,7 +35,7 @@ def read_costs(out: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def observe(case: Case, out: Path, variant: str, run: int, chat) -> dict:
+def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClient | None) -> dict:
     """
     Process one Ticket without a human, and return what happened as plain data.
 
@@ -45,14 +46,14 @@ def observe(case: Case, out: Path, variant: str, run: int, chat) -> dict:
     state, error = None, None
     start = time.perf_counter()
     try:
-        state = process_ticket(case.ticket, out, variant, run, chat, auto_approve=True)
+        state = process_ticket(case.ticket, out, variant, run, chat, auto_approve=True, tools=tools)
     except Exception as e:  # one crash must not stop a campaign of several hours
         error = f"{type(e).__name__}: {e}"
     latency_s = time.perf_counter() - start
 
     observation = {
         "sha256": case.sha256, "latency_s": round(latency_s, 3), "error": error,
-        "netiquette": [], "review": [], "problems": [], "draft": None,
+        "netiquette": [], "review": [], "problems": [], "tools": [], "draft": None,
         "calls": read_costs(out)[before:],  # the rows of this Ticket only: costs.csv also keeps older runs
     }
     if state:
@@ -62,6 +63,7 @@ def observe(case: Case, out: Path, variant: str, run: int, chat) -> dict:
             {**p.model_dump(), "diagnostic": d.model_dump() if d else None}
             for p, d in zip(state["problems"], state["diagnostics"])
         ]
+        observation["tools"] = [f"{r.tool} {r.status}" for r in state["tool_runs"]]
         observation["draft"] = state["draft"].message if state["draft"] else None
     return observation
 
@@ -86,12 +88,12 @@ def last_attempts(calls: list[dict]) -> list[dict]:
     return steps
 
 
-def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=ollama_chat) -> None:
+def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=ollama_chat, tools: ToolClient | None = None) -> None:
     """
     Process every Ticket <runs> times, skipping those already observed: an interrupted campaign goes on.
 
     Raises:
-        ConnectionError: the model server stopped answering. The Ticket is not recorded: it says nothing about the Agent.
+        ConnectionError: the model server or the sandbox stopped answering. The Ticket is not recorded: it says nothing about the Agent.
     """
     for run in range(1, runs + 1):  # run by run: an interruption leaves complete runs behind
         for case in cases:
@@ -99,9 +101,11 @@ def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=oll
             if load_observation(case, out, variant, run):
                 print(f"{label}  déjà fait", flush=True)
                 continue
-            observation = observe(case, out, variant, run, chat)
+            observation = observe(case, out, variant, run, chat, tools)
             if any(call["status"] == "unreachable" for call in last_attempts(observation["calls"])):
                 raise ConnectionError(f"le serveur de modèle ne répond plus ({case.ticket.id})")
+            if "sandbox unreachable" in observation["tools"]:  # without its tools, the variant is not the one measured
+                raise ConnectionError(f"la sandbox ne répond plus ({case.ticket.id})")
             path = ticket_dir(case.ticket.id, out, variant, run) / "observation.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(observation, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -125,6 +129,7 @@ def result_row(case: Case, variant: str, run: int, observation: dict) -> dict:
         "tokens": sum(int(call["total_tokens"]) for call in calls),
         "calls": len(calls),
         "model_steps": len(steps),
+        "tools": " ; ".join(observation.get("tools", [])),
         "review": " ".join(observation["review"]),
         "error": (observation["error"] or "").split(":")[0],  # the type only: a message may quote the code
     }
