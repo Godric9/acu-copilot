@@ -15,8 +15,9 @@ CODE_LINE = re.compile(r"(?<![\w.-])(?!acu_)([\w.-]+\.c):(\d+)")
 
 
 def describe(run: ToolRun) -> str:
-    """One line for the Journal: the tool, its status, the kind of error and the student's line. Never the code."""
-    parts = [f"{run.tool} : {run.status}"]
+    """One line for the Journal: the tool, the size of its program, its status, the kind of error and the student's line."""
+    program = f" (programme de {len(run.test_code.splitlines())} lignes)" if run.test_code else ""
+    parts = [f"{run.tool}{program} : {run.status}"]
     if kind := ERROR_KIND.search(run.output):
         parts.append(next(text for text in kind.groups() if text))
     if line := CODE_LINE.search(run.output):

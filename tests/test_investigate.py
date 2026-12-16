@@ -50,23 +50,23 @@ def run(tmp_path, sandbox, *answers, path=TICKET):
 
 def test_code_runs_before_the_diagnostic(tmp_path):
     sandbox = FakeSandbox(COMPILED, CRASH)
-    state, server, out_dir, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, test_code("int main(void) {}"), "done", *END)
+    state, server, out_dir, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, test_code("int main(void)\n{}"), "done", *END)
 
     # The student's own files are sent, for the compilation then for the program of the model
     files = read_ticket(TICKET).code_files
-    assert sandbox.calls == [("compile_code", files), ("run_test", files, "int main(void) {}")]
+    assert sandbox.calls == [("compile_code", files), ("run_test", files, "int main(void)\n{}")]
 
     # The model reads the result, then the Diagnostic gets both executions
     second_choice, diagnose = server.requests[3], server.requests[4]
     assert second_choice["messages"][-1]["role"] == "tool" and "my_strrev.c:22" in second_choice["messages"][-1]["content"]
     assert '<execution tool="run_test" status="crash">' in diagnose["messages"][1]["content"]
-    assert "int main(void) {}" in diagnose["messages"][1]["content"]
+    assert "int main(void)\n{}" in diagnose["messages"][1]["content"]
     assert state["diagnostics"][0].line == 18
 
     # The Journal names each tool, its result and the line, never the code
     assert [e["summary"] for e in events] == [
         "problème 1 : compile_code : ok",
-        "problème 1 : run_test : crash, heap-buffer-overflow, my_strrev.c ligne 22",
+        "problème 1 : run_test (programme de 2 lignes) : crash, heap-buffer-overflow, my_strrev.c ligne 22",
         "problème 1 : fin de l'enquête",
     ]
     with (tmp_path / "costs.csv").open() as f:
