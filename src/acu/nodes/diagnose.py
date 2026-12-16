@@ -26,6 +26,18 @@ def execution_blocks(runs: list[ToolRun]) -> str:
     return "\n\n".join(blocks)
 
 
+def useful_runs(runs: list[ToolRun], number: int) -> list[ToolRun]:
+    """The executions of one Problem that say something about the student's code."""
+    return [
+        run
+        for run in runs
+        if run.problem == number
+        and run.status not in ("refused", "unreachable")
+        # An error in the model's own program: the student's errors are in the result of compile_code.
+        and (run.tool, run.status) != ("run_test", "compile_error")
+    ]
+
+
 def make_diagnose_node(client: ModelClient, journal: Journal):
     """Build the node that asks the model where the bug is, once per Problem that needs a Diagnostic."""
 
@@ -42,9 +54,7 @@ def make_diagnose_node(client: ModelClient, journal: Journal):
                 continue
             system = load_prompt("diagnose")
             question = f"{problem_block(problem)}\n\n{code_blocks(ticket)}\n\n<trace>\n{ticket.trace}\n</trace>"
-            # A refused call says nothing about the student's code.
-            runs = [r for r in state["tool_runs"] if r.problem == i + 1 and r.status not in ("refused", "unreachable")]
-            if runs:
+            if runs := useful_runs(state["tool_runs"], i + 1):
                 system += load_prompt("diagnose_tools")
                 question += f"\n\n{execution_blocks(runs)}"
             messages = [{"role": "system", "content": system}, {"role": "user", "content": question}]

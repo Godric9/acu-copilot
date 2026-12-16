@@ -75,6 +75,14 @@ def test_code_runs_before_the_diagnostic(tmp_path):
     assert "Exécution dans la sandbox | faite" in (out_dir / "journal.md").read_text()
 
 
+def test_diagnostic_ignores_the_programs_that_do_not_compile(tmp_path):
+    sandbox = FakeSandbox(COMPILED, {"status": "compile_error", "output": "acu_test.c:1: error"}, CRASH)
+    answers = [test_code("broken"), test_code("int main(void) {}"), "done"]
+    _, server, _, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, *answers, *END)
+    assert "acu_test.c:1: error" in json.dumps(server.requests[3]["messages"])  # the model can fix its program
+    assert "broken" not in json.dumps(server.requests[5]["messages"]) and len(events) == 4
+
+
 def test_tool_out_of_the_list_is_refused(tmp_path):
     sandbox = FakeSandbox(COMPILED)
     attack = [("delete_files", {"path": "/"})]
