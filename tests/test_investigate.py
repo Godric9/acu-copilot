@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from acu.cli import process_ticket
+from acu.cli import main, process_ticket
 from acu.nodes.investigate import MAX_ROUNDS
 from acu.ticket import read_ticket
 from acu.tools import ToolClient
@@ -127,3 +127,10 @@ def test_base_never_talks_to_the_sandbox(tmp_path):
     process_ticket(read_ticket(TICKET), tmp_path, chat=server, auto_approve=True, tools=ToolClient(sandbox.server))
     assert sandbox.calls == [] and len(server.requests) == 4
     assert "<execution" not in json.dumps(server.requests[2]["messages"])
+
+
+@pytest.mark.parametrize("variant", ["tool", "outils", "../base", "base/x"])
+def test_unknown_variant_is_refused(tmp_path, variant, capsys):
+    with pytest.raises(SystemExit):
+        main(["process", str(TICKET), "--out", str(tmp_path), "--variant", variant])
+    assert "variante inconnue" in capsys.readouterr().err and list(tmp_path.iterdir()) == []
