@@ -58,6 +58,20 @@ docker compose run --rm app review T-001 --reject "mauvaise fonction"   # rejete
 
 Avec Docker, le fichier de `--edit` doit être dans `runs/`, le dossier partagé avec le conteneur. `process --auto-approve` valide sans relecture humaine : c'est réservé aux campagnes d'évaluation.
 
+## Exécuter le code de l'élève
+
+Par défaut (variante `base`), le diagnostic vient de la seule lecture du code. Avec la variante `tools`, l'agent compile d'abord le code, puis le modèle écrit un à trois petits programmes de test pour reproduire le bug :
+
+```bash
+docker compose run --rm app process data/exemples/T-001.eml --variant tools
+```
+
+Le code s'exécute dans le conteneur `sandbox`, un serveur MCP à deux outils : `compile_code` (gcc `-Wall -Wextra -Werror -std=c99`) et `run_test`. Ce conteneur n'a pas de réseau : l'application lui parle par un socket Unix. Son disque est en lecture seule, sa mémoire et son processeur sont limités, et un programme est arrêté après 5 secondes. Les accès mémoire invalides, les fuites et les débordements d'entiers sont signalés avec leur ligne.
+
+Le modèle ne peut appeler que les outils de cette liste, et l'application fournit elle-même les fichiers de l'élève. Un problème de format ne lance rien. Le journal montre chaque appel et son résultat. Si la sandbox ne répond pas, `process` continue avec la lecture seule et marque le résultat « partiel » ; une campagne s'arrête.
+
+`--variant` accepte `base` ou `tools`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. La variante `tools` a besoin de Docker ; `base` marche aussi avec `uv run acu`.
+
 ## Quand le modèle échoue
 
 Un appel échoue s'il dépasse 300 secondes (`ACU_TIMEOUT_S`), si le serveur renvoie une erreur ou si la réponse ne respecte pas le format attendu. Chaque étape a droit à trois essais : deux avec `qwen3:8b`, puis un avec `llama3.2`. Chaque essai a sa ligne dans `costs.csv` (`attempt=2` et `attempt=3` dans `notes`) et dans le journal.
@@ -90,3 +104,9 @@ docker compose run --rm test
 ```
 
 Sans Docker : `uv run pytest`.
+
+Les tests de la sandbox utilisent le vrai gcc, dans un conteneur avec les mêmes limites que le service :
+
+```bash
+docker compose run --rm test-sandbox
+```
