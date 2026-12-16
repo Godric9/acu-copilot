@@ -13,6 +13,30 @@ services:
       - ./data:/app/data:ro
       - ./runs:/app/runs
 
+  # Compiles and runs the student's C code. No network: the app talks to it through a Unix socket.
+  sandbox:
+    build:
+      context: .
+      target: sandbox
+    init: true  # collects the student's orphan processes, which count in the process limit
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:exec,size=64m
+    volumes:
+      - sandbox-socket:/run/acu
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]  # to leave root before running the student's program
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/acu/sandbox.sock"]
+      interval: 2s
+      start_period: 1s
+    restart: unless-stopped
+
   # Ollama in a container, for Linux machines (profile "linux").
   ollama:
     image: ollama/ollama:latest
@@ -29,5 +53,15 @@ services:
       target: test
     profiles: ["test"]
 
+  # Tests of the sandbox, under the limits of the real service (profile "test").
+  test-sandbox:
+    extends:
+      service: sandbox
+    build:
+      target: sandbox-test
+    restart: "no"
+    profiles: ["test"]
+
 volumes:
   ollama-models:
+  sandbox-socket:

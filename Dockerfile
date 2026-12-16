@@ -23,6 +23,23 @@ USER acu
 ENTRYPOINT ["acu"]
 CMD ["process", "data/exemples/T-001.eml"]
 
+# --- sandbox: gcc and the MCP server that runs the student's code ----------
+FROM app AS sandbox
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+ENV ACU_IN_SANDBOX=1
+# Group 1000 (the app) can reach the socket in this folder, the student's program cannot.
+RUN install -d -o root -g 1000 -m 750 /run/acu
+ENTRYPOINT ["python", "-m", "acu.sandbox_server"]
+CMD []
+
+# --- sandbox-test: the sandbox plus pytest, on real gcc --------------------
+FROM sandbox AS sandbox-test
+RUN uv sync --locked
+COPY tests ./tests
+ENTRYPOINT ["pytest"]
+CMD ["-q", "-p", "no:cacheprovider", "tests/sandbox"]
+
 # --- test: same image plus pytest and the tests, runs offline --------------
 FROM app AS test
 USER root
