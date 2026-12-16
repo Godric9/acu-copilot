@@ -60,7 +60,7 @@ Avec Docker, le fichier de `--edit` doit être dans `runs/`, le dossier partagé
 
 ## Exécuter le code de l'élève
 
-Par défaut (variante `base`), le diagnostic vient de la seule lecture du code. Avec la variante `tools`, l'agent compile d'abord le code, puis le modèle écrit un à trois petits programmes de test pour reproduire le bug :
+Par défaut (variante `base`), le diagnostic vient de la seule lecture du code. Avec la variante `tools`, l'agent compile d'abord le code, puis le modèle écrit quelques petits programmes de test pour reproduire le bug :
 
 ```bash
 docker compose run --rm app process data/exemples/T-001.eml --variant tools
