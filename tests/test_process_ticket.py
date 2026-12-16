@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from acu.cli import process_ticket
-from acu.model import COST_COLUMNS
+from acu.model import COST_COLUMNS, MAX_ATTEMPTS
 from acu.ticket import read_ticket
 
 TICKET = Path(__file__).parent.parent / "data" / "exemples" / "T-001.eml"
@@ -102,7 +102,7 @@ def test_ticket_processed_end_to_end(tmp_path):
 
 def test_server_down_gives_partial_result(tmp_path):
     down = ConnectionError("refused")
-    state, server, out_dir, events, costs = run(tmp_path, down, down, down)
+    state, server, out_dir, events, costs = run(tmp_path, *[down] * 3 * MAX_ATTEMPTS)
 
     # No classification: one code problem by default, as in V0, and its Diagnostic fails too
     assert state["review"] is None and state["diagnostics"] == [None]
@@ -110,28 +110,44 @@ def test_server_down_gives_partial_result(tmp_path):
     [problem] = json.loads((out_dir / "problems.json").read_text())
     assert problem["category"] == "code" and problem["diagnostic"] is None
     assert "à la main" in (out_dir / "draft.md").read_text()
-    assert [(e["step"], e["status"]) for e in events] == [
+    assert [(e["step"], e["status"]) for e in events if e["status"] != "retry"] == [
         ("read", "ok"), ("netiquette", "ok"), ("netiquette_review", "error"),
         ("classify", "partial"), ("diagnose", "error"), ("draft", "partial"),
         ("prepare", "ok"), ("validate", "ok"), ("write", "ok"),
     ]
     # The failed calls are logged; the fallback draft makes no call
-    assert len(server.requests) == 3
-    assert [r["status"] for r in costs] == ["unreachable"] * 3
+    assert len(server.requests) == 3 * MAX_ATTEMPTS
+    assert [r["status"] for r in costs] == ["unreachable"] * 3 * MAX_ATTEMPTS
 
 
-@pytest.mark.parametrize("failure, status", [(httpx.ReadTimeout("timed out"), "timeout"), (RuntimeError("500"), "error")])
-def test_failed_call_is_named_in_the_costs(tmp_path, failure, status):
-    *_, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, failure)
-    assert [r["status"] for r in costs] == ["ok", "ok", status]
+@pytest.mark.parametrize("failure, status", [
+    (httpx.ReadTimeout("timed out"), "timeout"), (RuntimeError("500"), "error"), ("not json", "invalid_json"),
+])
+def test_failed_call_is_tried_again(tmp_path, failure, status):
+    state, server, out_dir, events, costs = run(
+        tmp_path, REVIEW_OK, CLASSIFY_TRACE, failure, json.dumps(DIAGNOSTIC), json.dumps(DRAFT)
+    )
+    # The second attempt is right: the Ticket ends as if nothing happened
+    assert state["diagnostics"][0].line == 18
+    assert (out_dir / "draft.md").read_text().strip() == DRAFT["message"]
+
+    # Both attempts are paid for, and the Journal shows them in order, each with its own call
+    first, second = costs[2:4]
+    assert (first["status"], first["notes"]) == (status, "step=diagnose think=true")
+    assert (second["status"], second["notes"]) == ("ok", "step=diagnose think=true attempt=2")
+    assert [(e["status"], e["call_id"]) for e in events if e["step"] == "diagnose"] == [
+        ("retry", first["call_id"]), ("ok", second["call_id"]),
+    ]
+    assert "nouvel essai" in (out_dir / "journal.md").read_text()
 
 
-def test_invalid_json_from_model(tmp_path):
-    state, server, out_dir, events, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, "not json")
+def test_no_diagnostic_after_the_last_attempt(tmp_path):
+    state, server, out_dir, events, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, *["not json"] * MAX_ATTEMPTS)
 
-    assert state["diagnostics"] == [None]
-    assert [r["status"] for r in costs] == ["ok", "ok", "invalid_json"]  # no Diagnostic, so the draft makes no call
-    assert events[4]["status"] == "error" and events[5]["status"] == "partial"
+    assert state["diagnostics"] == [None] and server.answers == []
+    assert [r["status"] for r in costs[2:]] == ["invalid_json"] * MAX_ATTEMPTS  # no Diagnostic, so the draft makes no call
+    assert [e["status"] for e in events if e["step"] == "diagnose"] == ["retry"] * (MAX_ATTEMPTS - 1) + ["error"]
+    assert [e["status"] for e in events if e["step"] == "draft"] == ["partial"]
 
 
 def test_rerun_replaces_the_journal(tmp_path):
@@ -157,7 +173,9 @@ def test_fuzzy_rule_failure_goes_to_the_assistant(tmp_path):
 def test_review_without_a_verdict_on_every_rule_is_invalid(tmp_path):
     """A list of broken rules, the old format, is refused: the Ticket still goes on."""
     bad_review = json.dumps({"failures": [{"rule": "F01", "reason": "une phrase"}]})
-    state, server, out_dir, events, costs = run(tmp_path, bad_review, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    state, server, out_dir, events, costs = run(
+        tmp_path, *[bad_review] * MAX_ATTEMPTS, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT)
+    )
 
     assert state["review"] is None and costs[0]["status"] == "invalid_json"
     assert state["diagnostics"][0] is not None

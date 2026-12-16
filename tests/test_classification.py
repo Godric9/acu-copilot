@@ -6,6 +6,7 @@ import json
 import pytest
 
 from acu.cli import process_ticket
+from acu.model import MAX_ATTEMPTS
 from acu.nodes.draft import PERMANENCE, REDIRECTION
 from acu.ticket import failed_tests, read_ticket
 from test_process_ticket import DIAGNOSTIC, DRAFT, REVIEW_OK, TICKET, FakeServer
@@ -113,10 +114,11 @@ def test_test_name_not_in_the_trace_is_dropped(tmp_path):
 
 
 def test_unknown_category_falls_back_to_one_code_problem(tmp_path):
-    answers = (REVIEW_OK, classify(problem("hors périmètre")), json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    answers = (REVIEW_OK, *[classify(problem("hors périmètre"))] * MAX_ATTEMPTS, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
     state, server, out_dir, events, costs = run(tmp_path, TICKET, *answers)
 
-    assert costs[1]["status"] == "invalid_json" and events[3]["status"] == "partial"
+    assert costs[1]["status"] == "invalid_json"
+    assert "partial" in [e["status"] for e in events if e["step"] == "classify"]
     assert [p.category for p in state["problems"]] == ["code"]
     assert state["diagnostics"][0] is not None  # as in V0: the Ticket is still debugged
 

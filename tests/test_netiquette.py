@@ -71,7 +71,8 @@ def test_compliant_ticket_goes_on(tmp_path, mail):
 
     assert state["violations"] == []
     assert not (out_dir / "rejection.md").exists()
-    assert [e["step"] for e in events] == ["read", "netiquette", "netiquette_review", "classify", "diagnose", "draft", "prepare", "validate", "write"]
+    steps = [e["step"] for e in events if e["status"] != "retry"]
+    assert steps == ["read", "netiquette", "netiquette_review", "classify", "diagnose", "draft", "prepare", "validate", "write"]
 
 
 @pytest.mark.parametrize("rule, mail", NON_COMPLIANT_TICKETS.items(), ids=NON_COMPLIANT_TICKETS.keys())

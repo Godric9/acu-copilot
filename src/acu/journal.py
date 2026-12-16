@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, get_args
 
-EventStatus = Literal["ok", "partial", "error"]
+EventStatus = Literal["ok", "retry", "partial", "error"]
 
 # The planned steps, in order, with the name a third party reads.
 STEPS = {
@@ -17,7 +17,7 @@ STEPS = {
     "validate": "Validation par l'Assistant",
     "write": "Écriture finale",
 }
-STATES = {"ok": "faite", "partial": "faite, résultat partiel", "error": "échec"}
+STATES = {"ok": "faite", "retry": "nouvel essai", "partial": "faite, résultat partiel", "error": "échec"}
 
 
 def render_journal(ticket_id: str, events: list[dict]) -> str:
@@ -73,7 +73,7 @@ class Journal:
 
         Args:
             step: The workflow step: a key of STEPS, or "reject".
-            status: "ok", "partial" or "error".
+            status: "ok", "retry" (a failed model call, tried again), "partial" or "error".
             call_id: The model call behind this step, the same id as in costs.csv.
             summary: One sentence on what went in and what came out.
         """

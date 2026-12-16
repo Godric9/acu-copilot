@@ -31,8 +31,8 @@ def ticket_dir(ticket_id: str, out: Path, variant: str, run: int) -> Path:
 def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: bool, chat):
     """Open the graph of one Ticket with its saved state, and render the Journal on the way out, even after a crash."""
     ticket_id = out_dir.name
-    client = ModelClient(out / "costs.csv", variant=variant, run=run, chat=chat)
     journal = Journal(out_dir / "journal.jsonl", ticket_id)
+    client = ModelClient(out / "costs.csv", journal, variant=variant, run=run, chat=chat)
     with SqliteSaver.from_conn_string(str(out_dir / "checkpoint.sqlite")) as saver:
         saver.serde = JsonPlusSerializer(allowed_msgpack_modules=STATE_TYPES)
         try:

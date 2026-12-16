@@ -9,6 +9,7 @@ import pytest
 from acu.campaign import collect_results, read_costs, run_campaign, summarize
 from acu.cli import main, process_ticket
 from acu.evaluate import load_cases
+from acu.model import MAX_ATTEMPTS
 from acu.ticket import read_ticket
 from test_classification import NO_ATTACHMENT, classify, problem
 from test_process_ticket import CLASSIFY_TRACE, DIAGNOSTIC, DRAFT, REVIEW_F04, REVIEW_OK, TICKET, FakeServer
@@ -25,6 +26,7 @@ TRUTHS = {
 TRACE_OK = [REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT)]
 TRACE_WRONG_LINE = [REVIEW_F04, CLASSIFY_TRACE, json.dumps({**DIAGNOSTIC, "line": 5}), json.dumps(DRAFT)]
 NOTATION_OK = [REVIEW_OK, classify(problem("notation"))]
+DEAD = [ConnectionError("refused")] * MAX_ATTEMPTS  # one step without any answer
 NOTATION_WRONG = [REVIEW_OK, classify(problem("out_of_scope"))]
 
 
@@ -106,7 +108,7 @@ def test_corrected_annotation_needs_no_model_call(tmp_path, folder):
 
 
 def test_failures(tmp_path, folder):
-    invalid = [REVIEW_OK, CLASSIFY_TRACE, "not json"]  # no Diagnostic, so no draft call
+    invalid = [REVIEW_OK, CLASSIFY_TRACE, *["not json"] * MAX_ATTEMPTS]  # no Diagnostic, so no draft call
     metrics = campaign(folder, tmp_path / "runs", *invalid, *NOTATION_OK)
     assert metrics["failure_rate"]["mean"] == 0.3333
     assert metrics["success_rate"]["mean"] == 1 and metrics["location_rate"]["mean"] == 0
@@ -128,14 +130,14 @@ def test_crash_is_recorded_and_the_campaign_goes_on(tmp_path, folder):
 def test_dead_model_server_stops_the_campaign(tmp_path, folder):
     # The server stops in the middle of T-001: its two good answers must not make it a measure.
     with pytest.raises(ConnectionError, match="T-001"):
-        campaign(folder, tmp_path / "runs", REVIEW_OK, CLASSIFY_TRACE, ConnectionError("refused"))
+        campaign(folder, tmp_path / "runs", REVIEW_OK, CLASSIFY_TRACE, *DEAD)
     assert campaign(folder, tmp_path / "runs", *TRACE_OK, *NOTATION_OK)["success_rate"]["mean"] == 1
 
 
 def test_incomplete_run_is_left_out(tmp_path, folder):
     out = tmp_path / "runs"
     with pytest.raises(ConnectionError):
-        campaign(folder, out, *TRACE_OK, *NOTATION_OK, *TRACE_WRONG_LINE, *[ConnectionError("refused")] * 2, runs=2)
+        campaign(folder, out, *TRACE_OK, *NOTATION_OK, *TRACE_WRONG_LINE, *DEAD, *DEAD, runs=2)
     summary = summarize(collect_results(load_cases(folder), out))
     assert summary["base"]["runs"] == 1 and summary["base"]["success_rate"]["mean"] == 1
 
@@ -148,14 +150,8 @@ def test_variants_are_measured_side_by_side(tmp_path, folder):
 
 
 def test_retry_replaces_the_failed_attempt(tmp_path, folder):
-    """The contract with the retry: a new attempt carries attempt=N in its notes."""
-    campaign(folder, tmp_path / "runs", *TRACE_OK, *NOTATION_OK)
-    path = tmp_path / "runs" / "base" / "run1" / "T-200" / "observation.json"
-    observation = json.loads(path.read_text())
-    first, last = observation["calls"]
-    observation["calls"] = [first, {**last, "status": "invalid_json"}, {**last, "notes": last["notes"] + " attempt=2"}]
-    path.write_text(json.dumps(observation))
+    metrics = campaign(folder, tmp_path / "runs", *TRACE_OK, REVIEW_OK, "not json", NOTATION_OK[1])
 
-    metrics = campaign(folder, tmp_path / "runs")
-    assert metrics["failure_rate"]["mean"] == 0
+    assert metrics["failure_rate"]["mean"] == 0  # the second attempt was right
     assert metrics["attempts_per_step"]["mean"] == 1.1667  # 7 calls for 6 steps
+    assert metrics["tokens_per_ticket"]["mean"] == 1843.3333  # 7 x 790 / 3: the failed call is paid for

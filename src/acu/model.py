@@ -12,6 +12,8 @@ import httpx
 import ollama
 from pydantic import BaseModel, ValidationError
 
+from acu.journal import Journal
+
 COST_COLUMNS = [
     "timestamp",
     "scenario_id",
@@ -28,6 +30,7 @@ COST_COLUMNS = [
     "run",
 ]
 ENDPOINT = "ollama/chat"
+MAX_ATTEMPTS = 2  # per step of the workflow
 # The longest Diagnostic seen took 130 s on a Mac GPU; a CPU needs more, hence the variable.
 TIMEOUT_S = float(os.environ.get("ACU_TIMEOUT_S", 300))
 ollama_chat = ollama.Client(timeout=TIMEOUT_S).chat
@@ -67,20 +70,23 @@ class ModelClient:
     """
     The only place that talks to the model.
 
-    Every call is validated against a Pydantic schema and logged as one row
-    in costs.csv, whether it succeeds or fails. Failures are reported in the
-    result, never raised: the caller decides what to do with them.
+    Every attempt is validated against a Pydantic schema and logged as one row
+    in costs.csv, whether it succeeds or fails. A failed attempt is retried, with
+    one more event in the Journal. The last failure is reported in the result,
+    never raised: the caller logs it and decides what to do.
     """
 
     def __init__(
         self,
         costs_path: Path,
+        journal: Journal,
         model: str = "qwen3:8b",
         variant: str = "base",
         run: int = 1,
         chat=ollama_chat,
     ):
         self.costs_path = costs_path
+        self.journal = journal
         self.model = model
         self.variant = variant
         self.run = run
@@ -107,6 +113,18 @@ class ModelClient:
         Returns:
             A CallResult. value is None unless status is "ok".
         """
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            result = self._attempt(messages, schema, scenario_id, step, think, attempt)
+            if result.status == "ok" or attempt == MAX_ATTEMPTS:
+                return result
+            # First line only: a ValidationError can quote the model's whole answer.
+            reason = f"{result.status} : {result.error.splitlines()[0]}"
+            self.journal.event(step, "retry", result.call_id, f"essai {attempt} raté, {reason}")
+
+    def _attempt(
+        self, messages: list[dict], schema: type[BaseModel], scenario_id: str, step: str, think: bool, attempt: int
+    ) -> CallResult:
+        """Call the model once and log the cost row."""
         # Defaults describe a failed call: a branch that forgets to set them reports an error.
         value = None
         status = "error"
@@ -158,7 +176,7 @@ class ModelClient:
                 "total_tokens": prompt_tokens + completion_tokens,
                 "latency_ms": latency_ms,
                 "status": status,
-                "notes": f"step={step} think={str(think).lower()}",
+                "notes": f"step={step} think={str(think).lower()}" + (f" attempt={attempt}" if attempt > 1 else ""),
                 "variant": self.variant,
                 "run": self.run,
             }
