@@ -12,6 +12,10 @@ services:
     volumes:
       - ./data:/app/data:ro
       - ./runs:/app/runs
+      - sandbox-socket:/run/acu:ro
+    depends_on:
+      sandbox:
+        condition: service_healthy
 
   # Compiles and runs the student's C code. No network: the app talks to it through a Unix socket.
   sandbox:
