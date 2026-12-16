@@ -6,6 +6,7 @@ from acu.state import TicketState
 from acu.ticket import numerate
 
 FALLBACK = "Diagnostic automatique indisponible : problème à traiter à la main."
+DRAFT_FALLBACK = "Rédaction automatique indisponible : le Diagnostic est fait, la réponse est à écrire à la main."
 REDIRECTION = (
     "Cette question porte sur la notation : elle ne relève pas des assistants. "
     "Pose-la au responsable d'atelier."
@@ -43,7 +44,7 @@ def make_draft_node(client: ModelClient, journal: Journal):
             journal.event("draft", "ok", result.call_id, f"{label} : brouillon de {len(result.value.message)} caractères")
             return result.value.message
         journal.event("draft", "partial", result.call_id, f"{label} : {result.status} : {result.error.splitlines()[0]} ; texte de repli")
-        return FALLBACK
+        return DRAFT_FALLBACK
 
     def draft(state: TicketState) -> dict:
         ticket = state["ticket"]

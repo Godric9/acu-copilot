@@ -5,6 +5,7 @@ import json
 import pytest
 
 from acu.cli import main, process_ticket, resume_ticket
+from acu.model import MAX_ATTEMPTS
 from acu.schemas import Decision
 from acu.ticket import read_ticket
 from test_process_ticket import CLASSIFY_TRACE, DIAGNOSTIC, DRAFT, REVIEW_F04, TICKET, FakeServer
@@ -155,6 +156,7 @@ def test_review_command(tmp_path, out_dir, capsys):
     # Without a decision: the validation screen, and the Ticket still waits
     main(review)
     screen = capsys.readouterr().out
+    assert "PARTIEL" not in screen
     assert "my_strrev, ligne 18" in screen and DRAFT["message"] in screen and "F04" in screen
 
     # Refused decisions leave the Ticket pending
@@ -169,3 +171,13 @@ def test_review_command(tmp_path, out_dir, capsys):
     answer.write_text("Relis ta boucle.")
     main(review + ["--edit", str(answer)])
     assert (out_dir / "draft.md").read_text() == "Relis ta boucle.\n"
+
+
+def test_assistant_sees_where_to_take_over(tmp_path, out_dir, capsys):
+    """The Diagnostic is there but no attempt wrote the Draft: the screen and the Journal say so."""
+    answers = [REVIEW_F04, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), *["not json"] * MAX_ATTEMPTS]
+    process_ticket(read_ticket(TICKET), tmp_path, chat=FakeServer(*answers))
+    main(["review", "T-001", "--out", str(tmp_path)])
+
+    assert "RÉSULTAT PARTIEL, à reprendre à la main : rédaction du Brouillon\n" in capsys.readouterr().out
+    assert ("Préparation de la validation", "faite, résultat partiel") in rows(out_dir / "journal.md")

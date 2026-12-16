@@ -113,8 +113,10 @@ def test_server_down_gives_partial_result(tmp_path):
     assert [(e["step"], e["status"]) for e in events if e["status"] != "retry"] == [
         ("read", "ok"), ("netiquette", "ok"), ("netiquette_review", "error"),
         ("classify", "partial"), ("diagnose", "error"), ("draft", "partial"),
-        ("prepare", "ok"), ("validate", "ok"), ("write", "ok"),
+        ("prepare", "partial"), ("validate", "ok"), ("write", "ok"),
     ]
+    missing = "résultat partiel, à reprendre à la main : revue de la nétiquette, classification, Diagnostic du problème 1"
+    assert events[-3]["summary"] == missing
     # The failed calls are logged; the fallback draft makes no call
     assert len(server.requests) == 3 * MAX_ATTEMPTS
     assert [r["status"] for r in costs] == ["unreachable"] * 3 * MAX_ATTEMPTS

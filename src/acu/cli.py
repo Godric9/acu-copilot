@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from acu.campaign import collect_results, print_summary, run_campaign, summarize, write_results
 from acu.evaluate import load_cases
+from acu.graph import missing_parts
 from acu.process import process_ticket, resume_ticket, ticket_dir
 from acu.schemas import Decision
 from acu.ticket import read_ticket
@@ -13,6 +14,8 @@ from acu.ticket import read_ticket
 
 def print_ticket(state: dict) -> None:
     """Print the validation screen: the Netiquette to check, the Problems with their Diagnostic, and the Draft."""
+    if missing := missing_parts(state):
+        print(f"RÉSULTAT PARTIEL, à reprendre à la main : {', '.join(missing)}")
     review = state["review"]
     if review is None:
         print("Nétiquette : revue indisponible, à vérifier à la main")

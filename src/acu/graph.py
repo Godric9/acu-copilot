@@ -5,9 +5,9 @@ from langgraph.graph import END, START, StateGraph
 from acu.journal import Journal
 from acu.model import ModelClient
 from acu.netiquette import check, rejection_message
-from acu.nodes.classify import make_classify_node
+from acu.nodes.classify import FALLBACK_PROBLEM, make_classify_node
 from acu.nodes.diagnose import make_diagnose_node
-from acu.nodes.draft import make_draft_node
+from acu.nodes.draft import DRAFT_FALLBACK, make_draft_node
 from acu.nodes.netiquette_review import make_netiquette_review_node
 from acu.nodes.validate import make_validate_node
 from acu.state import TicketState
@@ -61,6 +61,21 @@ def after_classify(state: TicketState) -> str:
     return "diagnose" if any(p.needs_diagnostic() for p in state["problems"]) else "draft"
 
 
+def missing_parts(state: TicketState) -> list[str]:
+    """Name what the Agent could not do, so the Assistant knows where to take over. Empty for a complete result."""
+    missing = []
+    if state["review"] is None:
+        missing.append("revue de la nétiquette")
+    if state["problems"] == [FALLBACK_PROBLEM]:
+        missing.append("classification")
+    for i, (problem, diagnostic) in enumerate(zip(state["problems"], state["diagnostics"]), start=1):
+        if problem.needs_diagnostic() and diagnostic is None:
+            missing.append(f"Diagnostic du problème {i}")
+    if DRAFT_FALLBACK in state["draft"].message:
+        missing.append("rédaction du Brouillon")
+    return missing
+
+
 def make_prepare_node(journal: Journal):
     """Build the node that writes what the Assistant reads before deciding. Nothing here is a final reply."""
 
@@ -78,7 +93,10 @@ def make_prepare_node(journal: Journal):
         ]
         (out_dir / "problems.json").write_text(json.dumps(problems, indent=2, ensure_ascii=False), encoding="utf-8")
         (out_dir / "proposal.md").write_text(state["draft"].message + "\n", encoding="utf-8")
-        journal.event("prepare", "ok", summary="netiquette_review.json, problems.json et proposal.md écrits")
+        if missing := missing_parts(state):
+            journal.event("prepare", "partial", summary=f"résultat partiel, à reprendre à la main : {', '.join(missing)}")
+        else:
+            journal.event("prepare", "ok", summary="netiquette_review.json, problems.json et proposal.md écrits")
         return {}
 
     return prepare
