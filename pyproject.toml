@@ -6,6 +6,7 @@ dependencies = [
     "httpx>=0.28",
     "langgraph>=1.2.24",
     "langgraph-checkpoint-sqlite>=3.2.0",
+    "mcp>=2.3.0",
     "ollama>=0.6.3",
     "pydantic>=2.14.4",
 ]
