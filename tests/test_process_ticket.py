@@ -18,11 +18,19 @@ DIAGNOSTIC = {
     "error_type": "off-by-one",
 }
 DRAFT = {"message": "Regarde le calcul de j dans my_strrev. Que vaut j au premier tour ?"}
-REVIEW_OK = json.dumps({"failures": []})
+
+
+def review(**broken):
+    """The model's verdict on every fuzzy rule: respected, except the ones given with their reason."""
+    rules = ("F01", "F02", "F03", "F04", "F05")
+    return json.dumps({rule: {"reason": broken.get(rule, "Conforme."), "respected": rule not in broken} for rule in rules})
+
+
+REVIEW_OK = review()
 CLASSIFY_TRACE = json.dumps({"problems": [
     {"summary": "Sortie vide sur trois tests", "category": "trace", "failed_test": "three_chars", "format_only": False},
 ]})
-REVIEW_F04 = json.dumps({"failures": [{"rule": "F04", "reason": "Le message dit « réponds vite »."}]})
+REVIEW_F04 = review(F04="Le message dit « réponds vite ».")
 
 
 class FakeServer:
@@ -137,10 +145,16 @@ def test_fuzzy_rule_failure_goes_to_the_assistant(tmp_path):
     assert (out_dir / "draft.md").read_text().strip() == DRAFT["message"]
 
 
-def test_review_with_an_unknown_rule_is_invalid(tmp_path):
-    """The model can only name F01 to F05: an invented rule id is refused, the Ticket still goes on."""
-    bad_review = json.dumps({"failures": [{"rule": "N03", "reason": "ligne trop longue"}]})
+def test_review_without_a_verdict_on_every_rule_is_invalid(tmp_path):
+    """A list of broken rules, the old format, is refused: the Ticket still goes on."""
+    bad_review = json.dumps({"failures": [{"rule": "F01", "reason": "une phrase"}]})
     state, server, out_dir, events, costs = run(tmp_path, bad_review, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
 
     assert state["review"] is None and costs[0]["status"] == "invalid_json"
     assert state["diagnostics"][0] is not None
+
+
+def test_quote_rule_is_ignored_without_a_quote(tmp_path):
+    review_f05 = review(F05="Il n'y a pas de citation.")
+    state, *_ = run(tmp_path, review_f05, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
+    assert state["review"].failures == []

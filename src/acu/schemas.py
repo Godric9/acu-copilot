@@ -159,23 +159,43 @@ class Ticket(BaseModel):
 FuzzyRule = Literal["F01", "F02", "F03", "F04", "F05"]
 
 
+class RuleCheck(BaseModel):
+    """The model's verdict on one Netiquette rule that needs judgement."""
+
+    reason: str = Field(
+        ...,
+        description="One sentence in French, for the Assistant: quote the words of the ticket closest to breaking the rule, "
+        "or say what is missing.",
+    )
+    respected: bool = Field(..., description="true when the ticket follows the rule, false when it breaks it.")
+
+
+class NetiquetteChecks(BaseModel):
+    """
+    One verdict per rule: what the model answers.
+
+    Asked for the broken rules only, the model also listed the rules it had checked
+    and found respected. An explicit verdict leaves the sorting to the code.
+    """
+
+    F01: RuleCheck
+    F02: RuleCheck
+    F03: RuleCheck
+    F04: RuleCheck
+    F05: RuleCheck
+
+
 class FuzzyFailure(BaseModel):
     """One Netiquette rule that needs judgement and that the Ticket seems to break."""
 
-    rule: FuzzyRule = Field(..., description="Id of the broken rule, from the list in the instructions.")
-    reason: str = Field(
-        ...,
-        description="One sentence in French, for the Assistant: what in the subject or the body breaks the rule.",
-    )
+    rule: FuzzyRule
+    reason: str
 
 
 class NetiquetteReview(BaseModel):
-    """Judgement of the Netiquette rules that a program cannot check. The Assistant reads it; it never rejects."""
+    """The broken rules kept from NetiquetteChecks. The Assistant reads them; they never reject a Ticket."""
 
-    failures: list[FuzzyFailure] = Field(
-        ...,
-        description="The rules the Ticket clearly breaks; an empty list when it follows them all. When unsure, leave the rule out.",
-    )
+    failures: list[FuzzyFailure]
 
 
 class Draft(BaseModel):
