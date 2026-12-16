@@ -6,9 +6,8 @@ import time
 from pathlib import Path
 from statistics import mean, stdev
 
-import ollama
-
 from acu.evaluate import Case, score
+from acu.model import ollama_chat
 from acu.process import process_ticket, ticket_dir
 
 # name in metrics.json: (label, factor, unit) for the screen
@@ -76,12 +75,23 @@ def load_observation(case: Case, out: Path, variant: str, run: int) -> dict | No
     return observation if observation["sha256"] == case.sha256 else None
 
 
-def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=ollama.chat) -> None:
+def last_attempts(calls: list[dict]) -> list[dict]:
+    """Keep the last attempt of each step: a retry carries "attempt=N" in its notes and replaces the previous try."""
+    steps = []
+    for call in calls:
+        if "attempt=" in call["notes"]:
+            steps[-1] = call
+        else:
+            steps.append(call)
+    return steps
+
+
+def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=ollama_chat) -> None:
     """
     Process every Ticket <runs> times, skipping those already observed: an interrupted campaign goes on.
 
     Raises:
-        ConnectionError: no model call of a Ticket got an answer. The Ticket is not recorded.
+        ConnectionError: the model server stopped answering. The Ticket is not recorded: it says nothing about the Agent.
     """
     for run in range(1, runs + 1):  # run by run: an interruption leaves complete runs behind
         for case in cases:
@@ -90,9 +100,8 @@ def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=oll
                 print(f"{label}  déjà fait", flush=True)
                 continue
             observation = observe(case, out, variant, run, chat)
-            calls = observation["calls"]
-            if calls and not observation["error"] and all(c["status"] == "error" for c in calls):
-                raise ConnectionError(f"aucune réponse du modèle pour {case.ticket.id}")
+            if any(call["status"] == "unreachable" for call in last_attempts(observation["calls"])):
+                raise ConnectionError(f"le serveur de modèle ne répond plus ({case.ticket.id})")
             path = ticket_dir(case.ticket.id, out, variant, run) / "observation.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(observation, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -103,13 +112,7 @@ def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=oll
 def result_row(case: Case, variant: str, run: int, observation: dict) -> dict:
     """One line of results.csv: the score and the costs of one Ticket in one run, without any text of the student."""
     calls = observation["calls"]
-    # A retry carries "attempt=N" in its notes and replaces the previous try of the same step.
-    steps = []
-    for call in calls:
-        if "attempt=" in call["notes"]:
-            steps[-1] = call
-        else:
-            steps.append(call)
+    steps = last_attempts(calls)
     return {
         "variant": variant,
         "run": run,

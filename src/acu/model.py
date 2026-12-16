@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import time
 import uuid
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
+import httpx
 import ollama
 from pydantic import BaseModel, ValidationError
 
@@ -26,6 +28,12 @@ COST_COLUMNS = [
     "run",
 ]
 ENDPOINT = "ollama/chat"
+# The longest Diagnostic seen took 130 s on a Mac GPU; a CPU needs more, hence the variable.
+TIMEOUT_S = float(os.environ.get("ACU_TIMEOUT_S", 300))
+ollama_chat = ollama.Client(timeout=TIMEOUT_S).chat
+
+# unreachable: no server answered. error: the server answered with an error.
+Status = Literal["ok", "invalid_json", "timeout", "unreachable", "error"]
 
 
 def with_schema(messages: list[dict], schema_json: dict) -> list[dict]:
@@ -47,7 +55,7 @@ def with_schema(messages: list[dict], schema_json: dict) -> list[dict]:
 @dataclass(frozen=True)
 class CallResult:
     value: BaseModel | None
-    status: Literal["ok", "invalid_json", "error"]
+    status: Status
     call_id: str
     error: str | None
     latency_ms: int
@@ -70,7 +78,7 @@ class ModelClient:
         model: str = "qwen3:8b",
         variant: str = "base",
         run: int = 1,
-        chat=ollama.chat,
+        chat=ollama_chat,
     ):
         self.costs_path = costs_path
         self.model = model
@@ -111,7 +119,6 @@ class ModelClient:
         start = time.perf_counter()
         response = None
         try:
-            # shortcut: no timeout, added with the robustness work (ticket 09)
             schema_json = schema.model_json_schema()
             response = self.chat(
                 model=self.model,
@@ -119,8 +126,12 @@ class ModelClient:
                 format=schema_json,
                 think=think,
             )
-        except Exception as e:  # server down, unknown model...: report, never raise
+        except Exception as e:  # report, never raise
             error = f"{type(e).__name__}: {e}"
+            if isinstance(e, httpx.TimeoutException):
+                status = "timeout"
+            elif isinstance(e, ConnectionError):
+                status = "unreachable"
         latency_ms = int((time.perf_counter() - start) * 1000)
 
         if response is not None:

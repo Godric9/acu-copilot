@@ -4,6 +4,9 @@ import csv
 import json
 from pathlib import Path
 
+import httpx
+import pytest
+
 from acu.cli import process_ticket
 from acu.model import COST_COLUMNS
 from acu.ticket import read_ticket
@@ -114,7 +117,13 @@ def test_server_down_gives_partial_result(tmp_path):
     ]
     # The failed calls are logged; the fallback draft makes no call
     assert len(server.requests) == 3
-    assert [r["status"] for r in costs] == ["error", "error", "error"]
+    assert [r["status"] for r in costs] == ["unreachable"] * 3
+
+
+@pytest.mark.parametrize("failure, status", [(httpx.ReadTimeout("timed out"), "timeout"), (RuntimeError("500"), "error")])
+def test_failed_call_is_named_in_the_costs(tmp_path, failure, status):
+    *_, costs = run(tmp_path, REVIEW_OK, CLASSIFY_TRACE, failure)
+    assert [r["status"] for r in costs] == ["ok", "ok", status]
 
 
 def test_invalid_json_from_model(tmp_path):

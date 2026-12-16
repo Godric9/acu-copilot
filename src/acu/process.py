@@ -1,14 +1,13 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-import ollama
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from acu.graph import build_graph
 from acu.journal import Journal
-from acu.model import ModelClient
+from acu.model import ModelClient, ollama_chat
 from acu.netiquette import Violation
 from acu.schemas import Decision, Diagnostic, Draft, NetiquetteReview, Problem, Ticket
 
@@ -44,7 +43,7 @@ def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: b
 
 
 def process_ticket(
-    ticket: Ticket, out: Path, variant: str = "base", run: int = 1, chat=ollama.chat, auto_approve: bool = False
+    ticket: Ticket, out: Path, variant: str = "base", run: int = 1, chat=ollama_chat, auto_approve: bool = False
 ) -> dict:
     """
     Process one Ticket and return the graph state.
@@ -66,7 +65,7 @@ def process_ticket(
 
 
 def resume_ticket(
-    ticket_id: str, decision: Decision | None, out: Path, variant: str = "base", run: int = 1, chat=ollama.chat
+    ticket_id: str, decision: Decision | None, out: Path, variant: str = "base", run: int = 1, chat=ollama_chat
 ) -> dict:
     """
     Resume a pending Ticket with the Decision of the Assistant and return the final state.

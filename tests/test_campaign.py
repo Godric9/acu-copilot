@@ -126,9 +126,9 @@ def test_crash_is_recorded_and_the_campaign_goes_on(tmp_path, folder):
 
 
 def test_dead_model_server_stops_the_campaign(tmp_path, folder):
-    dead = [ConnectionError("refused")] * 2  # T-001: review, classify, then no Diagnostic is possible
+    # The server stops in the middle of T-001: its two good answers must not make it a measure.
     with pytest.raises(ConnectionError, match="T-001"):
-        campaign(folder, tmp_path / "runs", *dead, ConnectionError("refused"))
+        campaign(folder, tmp_path / "runs", REVIEW_OK, CLASSIFY_TRACE, ConnectionError("refused"))
     assert campaign(folder, tmp_path / "runs", *TRACE_OK, *NOTATION_OK)["success_rate"]["mean"] == 1
 
 
