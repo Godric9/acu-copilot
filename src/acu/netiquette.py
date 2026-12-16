@@ -185,6 +185,23 @@ def check(ticket: Ticket) -> list[Violation]:
     return sorted(found, key=lambda v: v.rule)
 
 
+def review_facts(body: str) -> dict[str, str]:
+    """
+    Return what the fuzzy rules look at, so the model judges the words instead of searching for them.
+
+    The signature is left out. Quoted lines are apart from the student's own text.
+    """
+    text = body.split(f"\n{SIGNATURE_SEPARATOR}\n")[0]
+    lines = [line for line in text.splitlines() if line.strip()]
+    own = [line for line in lines if not QUOTE_LINE.match(line)]
+    return {
+        "first_line": own[0] if own else "",
+        "last_line": own[-1] if own else "",
+        "paragraphs": str(len(re.findall(r"(?:^|\n\s*\n)\s*\S", text))),
+        "quoted_text": "\n".join(line for line in lines if QUOTE_LINE.match(line)),
+    }
+
+
 def rejection_message(violations: list[Violation]) -> str:
     """
     Write the Rejet nétiquette sent to the student: each broken rule, then the reason.

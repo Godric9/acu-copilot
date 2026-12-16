@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from acu.cli import process_ticket
+from acu.netiquette import review_facts
 from acu.ticket import read_ticket
 
 COMPLIANT = (Path(__file__).parent.parent / "data" / "exemples" / "T-001.eml").read_text(encoding="utf-8")
@@ -96,3 +97,14 @@ def test_rejection_follows_the_netiquette(tmp_path):
 
     state, _, _ = process(tmp_path, edit(BODY, rejection))
     assert state["violations"] == []
+
+
+def test_review_facts_leave_out_the_signature_and_the_quote():
+    body = GREETING + QUOTE + "Une chaîne vide.\n\nMerci.\n" + SIGNATURE
+    assert review_facts(body) == {
+        "first_line": "Bonjour,",
+        "last_line": "Merci.",
+        "paragraphs": "4",
+        "quoted_text": "> Que renvoie ta fonction sur abc ?",
+    }
+    assert review_facts("")["paragraphs"] == "0"
