@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from acu.cli import process_ticket
-from acu.model import COST_COLUMNS, MAX_ATTEMPTS
+from acu.model import COST_COLUMNS, FALLBACK_MODEL, MAX_ATTEMPTS, MODEL
 from acu.ticket import read_ticket
 
 TICKET = Path(__file__).parent.parent / "data" / "exemples" / "T-001.eml"
@@ -139,6 +139,20 @@ def test_failed_call_is_tried_again(tmp_path, failure, status):
         ("retry", first["call_id"]), ("ok", second["call_id"]),
     ]
     assert "nouvel essai" in (out_dir / "journal.md").read_text()
+
+
+def test_last_attempt_goes_to_the_fallback_model(tmp_path):
+    failures = [httpx.ReadTimeout("timed out")] * (MAX_ATTEMPTS - 1)
+    state, server, out_dir, events, costs = run(
+        tmp_path, REVIEW_OK, CLASSIFY_TRACE, *failures, json.dumps(DIAGNOSTIC), json.dumps(DRAFT)
+    )
+    assert state["diagnostics"][0].line == 18
+    diagnose = [(r["model"], r["status"]) for r in costs if "step=diagnose" in r["notes"]]
+    assert diagnose == [(MODEL, "timeout"), (MODEL, "timeout"), (FALLBACK_MODEL, "ok")]
+    # The fallback model cannot reason, and the next step starts again with the main model
+    assert [(r["model"], r["think"]) for r in server.requests[2:]] == [
+        (MODEL, True), (MODEL, True), (FALLBACK_MODEL, False), (MODEL, False),
+    ]
 
 
 def test_no_diagnostic_after_the_last_attempt(tmp_path):
