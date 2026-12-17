@@ -21,8 +21,10 @@ START = [event(step) for step in ("read", "netiquette", "netiquette_review", "cl
 @pytest.mark.parametrize("configuration", CONFIGURATIONS)
 def test_every_step_of_the_journal_has_a_node(configuration):
     nodes, edges = shape(configuration)
-    unused = {"plan", "execute", "investigate", "critique"} - set(nodes)
-    for step in {*STEPS, *RARE_STEPS} - (unused if configuration != "planner" else set()):
+    unused = {"plan", "execute", "investigate", "recall", "critique"} - set(nodes)
+    if "execute" in nodes:
+        unused -= {"investigate"}  # logged from inside "execute"
+    for step in {*STEPS, *RARE_STEPS} - unused:
         assert node_of(step, configuration) in nodes
     assert set(nodes) <= set(LABELS)
     svg = graph_svg(configuration, moment([], configuration, None), reopened=True)

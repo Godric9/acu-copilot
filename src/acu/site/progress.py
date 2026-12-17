@@ -10,17 +10,19 @@ from acu.process import CONFIGURATIONS
 
 LABELS = {
     "read": "Lecture", "netiquette": "Nétiquette", "netiquette_review": "Politesse", "classify": "Tri", "plan": "Plan", "execute": "Exécution",
-    "investigate": "Sandbox", "diagnose": "Diagnostic", "draft": "Brouillon", "critique": "Critique", "prepare": "Dossier", "validate": "Assistant",
+    "investigate": "Sandbox", "diagnose": "Diagnostic", "recall": "Mémoire", "draft": "Brouillon", "critique": "Critique", "prepare": "Dossier", "validate": "Assistant",
     "write": "Réponse", "reject": "Rejet",
 }  # fmt: skip
-CODE = ("read", "netiquette", "prepare", "write", "reject")  # no model call in these
+CODE = ("read", "netiquette", "recall", "prepare", "write", "reject")  # no model call in these
 STEP, WIDTH, HEIGHT, MIDDLE = 112, 88, 36, 66  # the drawing, in SVG units
 
 
 def agent_graph(configuration: str, saver=None):
     """The graph of a configuration, to look at it: without a model it cannot run."""
     level = CONFIGURATIONS.index(configuration)
-    return build_graph(None, None, checkpointer=saver, tools=object() if level >= 1 else None, critique=level >= 2, planner=level >= 3)
+    return build_graph(
+        None, None, checkpointer=saver, tools=object() if level >= 1 else None, critique=level >= 2, planner=level >= 3, memory=level >= 4
+    )
 
 
 @cache

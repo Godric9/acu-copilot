@@ -14,6 +14,12 @@ from acu.schemas import Decision, ReopenedProblem
 from acu.ticket import read_ticket
 
 
+VARIANTS = (
+    "base, tools (exécute le code), critique (tools, puis relecture du Brouillon), planner (critique, avec un plan choisi par le modèle) "
+    "ou memory (planner, avec les cas déjà validés) ; défaut : base"
+)
+
+
 def variant_name(text: str) -> str:
     try:
         configuration(text)
@@ -63,7 +69,7 @@ def print_ticket(state: dict) -> None:
 def main(argv: list[str] | None = None) -> None:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--out", type=Path, default=Path("runs"), help="dossier des sorties (défaut : runs)")
-    common.add_argument("--variant", type=variant_name, default="base", help="base, tools (exécute le code), critique (tools, puis relecture du Brouillon) ou planner (critique, avec un plan choisi par le modèle) ; défaut : base")
+    common.add_argument("--variant", type=variant_name, default="base", help=VARIANTS)
     common.add_argument("--run", type=int, default=1, help="numéro du lancer (défaut : 1)")
 
     parser = argparse.ArgumentParser(prog="acu", description="ACU, Assistant Copilot Unit")
@@ -81,7 +87,7 @@ def main(argv: list[str] | None = None) -> None:
     campaign = commands.add_parser("campaign", help="traite un jeu de Tickets annotés plusieurs fois et mesure l'Agent")
     campaign.add_argument("folder", type=Path, help="dossier des Tickets : un .eml et un .json de même nom par Ticket")
     campaign.add_argument("--out", type=Path, default=Path("runs"), help="dossier des sorties (défaut : runs)")
-    campaign.add_argument("--variant", type=variant_name, default="base", help="base, tools (exécute le code), critique (tools, puis relecture du Brouillon) ou planner (critique, avec un plan choisi par le modèle) ; défaut : base")
+    campaign.add_argument("--variant", type=variant_name, default="base", help=VARIANTS)
     campaign.add_argument("--runs", type=int, default=3, help="nombre de lancers (défaut : 3)")
     site = commands.add_parser("site", help="ouvre le site de démonstration, sur cette machine seulement")
     site.add_argument("--out", type=Path, default=Path("runs/demo"), help="dossier des sorties (défaut : runs/demo, à part des campagnes)")

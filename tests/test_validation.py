@@ -134,8 +134,8 @@ def test_markdown_journal_shows_what_is_left(tmp_path, out_dir):
     ]
     resume(tmp_path, action="approve")
     states = dict(rows(out_dir / "journal.md"))
-    # The base variant has no plan, no tool and no critique
-    for name in ("Planification", "Exécution du plan", "Exécution dans la sandbox", "Critique du Brouillon"):
+    # The base variant has no plan, no tool, no memory and no critique
+    for name in ("Planification", "Exécution du plan", "Exécution dans la sandbox", "Recherche de cas validés", "Critique du Brouillon"):
         assert states.pop(name) == "non nécessaire"
     assert set(states.values()) == {"faite"}
 

@@ -15,6 +15,7 @@ STEPS = {
     "execute": "Exécution du plan",
     "investigate": "Exécution dans la sandbox",
     "diagnose": "Diagnostic",
+    "recall": "Recherche de cas validés",
     "draft": "Rédaction du Brouillon",
     "critique": "Critique du Brouillon",
     "prepare": "Préparation de la validation",

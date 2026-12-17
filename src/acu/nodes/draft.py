@@ -1,5 +1,6 @@
 from acu.history import earlier_answer
 from acu.journal import Journal
+from acu.memory import ValidatedCase, cases_block
 from acu.model import ModelClient
 from acu.nodes.diagnose import style_violations
 from acu.prompts import load_prompt
@@ -70,12 +71,17 @@ def make_draft_node(client: ModelClient, journal: Journal):
     After a critique, it runs again and rewrites only the refused parts.
     """
 
-    def hint(ticket: Ticket, diagnostic: Diagnostic, earlier: str, label: str, refused: tuple[str, Critique] | None = None) -> str:
+    def hint(
+        ticket: Ticket, diagnostic: Diagnostic, earlier: str, cases: list[ValidatedCase], label: str, refused: tuple[str, Critique] | None = None
+    ) -> str:
         """Ask the model for a hint-only reply about one Diagnostic; fall back to a fixed text."""
         system, question = load_prompt("draft"), hint_context(ticket, diagnostic)
         if earlier:
             system += load_prompt("draft_reopened")
             question += earlier
+        if cases:
+            system += load_prompt("draft_memory")
+            question += cases_block(cases)
         if refused:
             reply, critique = refused
             system += load_prompt("draft_revision")
@@ -89,6 +95,10 @@ def make_draft_node(client: ModelClient, journal: Journal):
             return result.value.message
         journal.event("draft", "partial", result.call_id, f"{label} : {result.status} : {result.error.splitlines()[0]} ; texte de repli")
         return DRAFT_FALLBACK
+
+    def recalled(state: TicketState, number: int) -> list[ValidatedCase]:
+        cases = state.get("recalled")  # missing from a Ticket that was waiting before the memory existed
+        return cases[number - 1] if cases else []
 
     def first_reply(state: TicketState, number: int) -> str:
         """The model writes only about a Diagnostic: every other Problem gets a fixed text."""
@@ -114,7 +124,7 @@ def make_draft_node(client: ModelClient, journal: Journal):
         if violations:
             journal.event("draft", "ok", None, f"{label} : règles de coding style citées, sans appel au modèle")
             return style_hint(problem, violations)
-        return hint(state["ticket"], diagnostic, earlier_answer(state["history"], problem), label)
+        return hint(state["ticket"], diagnostic, earlier_answer(state["history"], problem), recalled(state, number), label)
 
     def draft(state: TicketState) -> dict:
         problems = state["problems"]
@@ -127,7 +137,7 @@ def make_draft_node(client: ModelClient, journal: Journal):
                 reply = first_reply(state, i)
             elif critique and not critique.accepted:
                 earlier = earlier_answer(state["history"], problem)
-                reply = hint(state["ticket"], diagnostic, earlier, f"révision {revisions}, problème {i}", (reply, critique))
+                reply = hint(state["ticket"], diagnostic, earlier, recalled(state, i), f"révision {revisions}, problème {i}", (reply, critique))
             replies.append(reply)
 
         if len(replies) == 1:

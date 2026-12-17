@@ -28,6 +28,7 @@ AGENTS = {
     "tools": "compile et exécute le code avant de répondre",
     "critique": "exécute le code, puis relit sa propre réponse",
     "planner": "comme critique, avec un plan choisi par le modèle",
+    "memory": "comme planner, avec les cas déjà validés",
 }
 CATEGORIES = {"trace": "Test échoué", "code": "Question sur le code", "notation": "Notation", "out_of_scope": "Hors périmètre"}
 SITUATIONS = {"waiting": "à valider", "decided": "traité", "rejected": "rejet nétiquette", "stopped": "interrompu", "running": "en cours"}
