@@ -1,0 +1,282 @@
+"""The demonstration site, driven through HTTP, with a fake model server."""
+
+import html
+import json
+import re
+import shutil
+import threading
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from acu.campaign import collect_results, run_campaign, summarize, write_results
+from acu.evaluate import load_cases
+from acu.netiquette import check
+from acu.schemas import ReopenedProblem
+from acu.site import pages
+from acu.site.server import create_app, next_node
+from acu.ticket import read_ticket
+from acu.tools import ToolClient
+from test_classification import classify, problem
+from test_critique import START, verdict
+from test_investigate import COMPILED, ToolServer
+from test_process_ticket import CLASSIFY_TRACE, DIAGNOSTIC, DRAFT, REVIEW_OK, FakeServer
+from test_reopening import REOPENED, SIDE_DIAGNOSTIC, SIDE_REPLY
+from test_tools import FakeSandbox
+
+DATA = Path(__file__).parent.parent / "data"
+FIRST = [REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT)]
+HERE = {"origin": "http://localhost"}
+T001 = "/tickets/exemples/T-001"
+
+
+class Visitor:
+    """Opens pages and sends forms as a browser does."""
+
+    def __init__(self, tmp_path, *answers, server=FakeServer, data=DATA):
+        self.app = create_app(out=tmp_path / "demo", data=data, roots=(tmp_path / "runs",), chat=server(*answers))
+        self.client = TestClient(self.app, base_url="http://localhost")
+
+    def get(self, address) -> str:
+        return html.unescape(self.client.get(address).text)
+
+    def post(self, address, agent="base", **form):
+        answer = self.client.post(f"{address}?agent={agent}", data=form, headers=HERE)
+        for job in self.app.state.site.jobs.values():
+            job.exception(timeout=20)
+        return answer
+
+    def process(self, address=T001, agent="base") -> str:
+        assert self.post(f"{address}/traiter", agent).status_code == 200
+        return self.get(f"{address}?agent={agent}")
+
+
+def output(tmp_path, name, ticket="T-001", agent="base") -> Path:
+    return tmp_path / "demo" / agent / "run1" / ticket / name
+
+
+def test_process_then_validate(tmp_path):
+    visitor = Visitor(tmp_path, *FIRST)
+    assert "pas encore traité" in visitor.get(f"{T001}?agent=base")
+    page = visitor.process()
+    assert DRAFT["message"] in page and "my_strrev.c, ligne 18" in page and 'data-node="validate" data-state="active"' in page
+    assert "base : à valider" in visitor.get("/")
+    visitor.post(f"{T001}/decision", action="send", message=DRAFT["message"])
+    assert json.loads(output(tmp_path, "decision.json").read_text())["action"] == "approve"
+    assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/")
+
+
+def test_a_changed_draft_is_an_edit(tmp_path):
+    visitor = Visitor(tmp_path, *FIRST)
+    visitor.process()
+    visitor.post(f"{T001}/decision", action="send", message="Relis ta boucle.\r\nQue vaut j ?")
+    assert json.loads(output(tmp_path, "decision.json").read_text())["action"] == "edit"
+    assert output(tmp_path, "draft.md").read_text() == "Relis ta boucle.\nQue vaut j ?\n"
+
+
+def test_a_refused_decision_keeps_the_text(tmp_path):
+    visitor = Visitor(tmp_path, *FIRST)
+    visitor.process()
+    answer = visitor.post(f"{T001}/decision", action="reject", comment="")
+    assert answer.status_code == 422 and "commentaire" in answer.text
+    answer = visitor.post(f"{T001}/decision", action="perdu", message="Mon texte")
+    assert answer.status_code == 422 and "Mon texte" in answer.text and not output(tmp_path, "decision.json").exists()
+
+
+def test_a_decision_without_a_draft_is_refused(tmp_path):
+    answer = Visitor(tmp_path).post(f"{T001}/decision", action="send", message="x")
+    assert answer.status_code == 422 and "aucun Ticket traité" in answer.text
+
+
+def test_side_problem_treated_from_the_site(tmp_path):
+    first, again = "/tickets/reouvertures/T-001", "/tickets/reouvertures/T-001-R1"
+    visitor = Visitor(tmp_path, *FIRST, *REOPENED, json.dumps(SIDE_DIAGNOSTIC), json.dumps(SIDE_REPLY))
+    assert "traite et valide d'abord" in visitor.get(f"{again}?agent=base")
+    visitor.process(first)
+    visitor.post(f"{first}/decision", action="send", message=DRAFT["message"])
+    page = visitor.process(again)
+    assert "Problème annexe, sans lien" in page and "Traiter le Problème annexe" in page
+    visitor.post(f"{again}/decision", action="treat_side")
+    page = visitor.get(f"{again}?agent=base")
+    assert SIDE_REPLY["message"] in page and "Traiter le Problème annexe" not in page
+
+
+def test_a_reopening_without_attachment_shows_the_earlier_code(tmp_path):
+    visitor = Visitor(tmp_path, REVIEW_OK, classify(problem("notation")))
+    again = "/tickets/reouvertures/T-272-R1?agent=base"
+    assert 'aria-label="Code"' not in visitor.get(again)
+    visitor.process("/tickets/reouvertures/T-272")
+    page = visitor.get("/tickets/reouvertures/T-272?agent=base")
+    visitor.post("/tickets/reouvertures/T-272/decision", action="send", message=re.search(r"<textarea[^>]*>\n(.*?)</textarea>", page, re.S)[1])
+    assert "ce code vient du mail précédent" in visitor.get(again)
+
+
+def test_critique_is_the_default_agent(tmp_path, monkeypatch):
+    monkeypatch.setattr("acu.process.ToolClient", lambda: ToolClient(FakeSandbox(COMPILED).server))
+    visitor = Visitor(tmp_path, *START, json.dumps(DRAFT), verdict(reason="La réponse pose une question."), server=ToolServer)
+    assert "avec l'agent critique" in visitor.get(T001)
+    assert "Critique : accepté. La réponse" in visitor.process(agent="critique")
+
+
+def test_netiquette_rejection(tmp_path):
+    page = Visitor(tmp_path).process("/tickets/exemples/T-002")
+    assert "Rejet nétiquette" in page and 'data-node="reject" data-state="ok"' in page and "<textarea" not in page
+
+
+def test_a_crash_is_shown(tmp_path, monkeypatch):
+    def broken(*args, **options):
+        raise RuntimeError("disque plein")
+
+    monkeypatch.setattr("acu.site.server.process_ticket", broken)
+    assert "disque plein" in Visitor(tmp_path).process()
+
+
+def test_the_live_view_follows_the_agent(tmp_path):
+    """The model waits until the stream has shown that "netiquette_review" runs: the node comes from the checkpoint."""
+    go, answers = threading.Event(), FakeServer(*FIRST)
+
+    def slow(**request):
+        go.wait(timeout=10)
+        return answers(**request)
+
+    visitor = Visitor(tmp_path, server=lambda: slow)
+    visitor.client.post(f"{T001}/traiter?agent=base", headers=HERE, follow_redirects=False)
+    site = visitor.app.state.site
+    folder = output(tmp_path, "")
+    while next_node(folder, "base") != "netiquette_review":
+        assert site.is_busy(folder)
+    assert "data-live=" in visitor.get(f"{T001}?agent=base")
+    refused = visitor.client.post(f"{T001}/decision?agent=base", data={"action": "send", "message": "x"}, headers=HERE)
+    assert refused.status_code == 422 and "en cours de traitement" in refused.text
+    threading.Timer(1, go.set).start()
+    sent = visitor.client.get(f"{T001}/direct?agent=base").text
+    moments = [json.loads(line[6:]) for line in sent.splitlines() if line.startswith("data: {")]
+    assert moments[0]["nodes"]["netiquette_review"] == "active" and moments[0]["doing"] and "<li>" in moments[0]["steps"]
+    assert sent.endswith("event: done\ndata: \n\n")
+
+
+def test_forms_from_another_site_are_refused(tmp_path):
+    visitor = Visitor(tmp_path)
+    for headers in ({}, {"origin": "http://evil.example"}, {"origin": "null"}):
+        assert visitor.client.post(f"{T001}/traiter?agent=base", headers=headers).status_code == 403
+    assert not visitor.app.state.site.jobs
+    assert visitor.client.get("/", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_unknown_addresses(tmp_path):
+    visitor = Visitor(tmp_path)
+    for address in ("/tickets/exemples/T-999", "/tickets/..%2f/T-001", f"{T001}?agent=x", "/?jeu=x", "/resultats/runs/x", "/nulle-part"):
+        assert visitor.client.get(address).status_code == 404, address
+
+
+def test_security_headers(tmp_path):
+    answer = Visitor(tmp_path).client.get("/")
+    assert "script-src 'self'" in answer.headers["content-security-policy"]
+    assert not re.search(r"<script(?![^>]* src=)|\son\w+=|\sstyle=", answer.text)
+
+
+@pytest.fixture
+def campaign(tmp_path):
+    """A campaign of one run on two Tickets: a wrong line in T-001, a Rejet nétiquette for T-002."""
+    data = tmp_path / "data" / "tickets"
+    data.mkdir(parents=True)
+    for source in (DATA / "reouvertures" / "T-001.eml", DATA / "reouvertures" / "T-001.json", DATA / "exemples" / "T-002.eml"):
+        shutil.copy(source, data)
+    rules = [violation.rule for violation in check(read_ticket(data / "T-002.eml"))]
+    (data / "T-002.json").write_text(json.dumps({"netiquette": rules, "problems": []}))
+    cases = load_cases(data)
+    folder = tmp_path / "runs" / "essai"
+    wrong = json.dumps({**DIAGNOSTIC, "line": 5, "function": "my_strlen"})
+    run_campaign(cases, folder, "base", 1, chat=FakeServer(REVIEW_OK, CLASSIFY_TRACE, wrong, json.dumps(DRAFT)))
+    rows = collect_results(cases, folder)
+    write_results(rows, summarize(rows), folder)
+    return Visitor(tmp_path, data=data.parent)
+
+
+def test_results_lead_to_the_processing(campaign):
+    page = campaign.get("/resultats")
+    assert "base réussit" in page and 'href="/resultats/runs/essai/base/T-001"' in page
+    page = campaign.get("/resultats/runs/essai/base/T-001")
+    assert "Réponse attendue" in page and "Bug localisé : my_strrev.c" in page and 'class="icon error"' in page and "data-moments=" in page
+    assert "Rejet" in campaign.get("/resultats/runs/essai/base/T-002")
+    for address in ("base/T-999", "perdu/T-001", "base/T-001?lancer=2", "base/T-001?lancer=x"):
+        assert campaign.client.get(f"/resultats/runs/essai/{address}").status_code == 404
+
+
+def test_without_outputs_the_marks_have_no_link(campaign, tmp_path):
+    (tmp_path / "runs/essai/base/run1/T-001/observation.json").unlink()
+    page = campaign.get("/resultats/runs/essai")
+    assert "base/T-001" not in page and "T-001, base : " in page
+    assert "ne sont pas sur cette machine" in campaign.get("/resultats/runs/essai/base/T-001")
+
+
+def test_no_campaign_yet(tmp_path):
+    assert "Aucune campagne" in Visitor(tmp_path).get("/resultats")
+
+
+# --- HTML ------------------------------------------------------------------
+
+
+def test_untrusted_text_is_escaped():
+    attack = '"><img src=x onerror=alert(1)>'
+    event = {"status": "ok", "timestamp": "2026-12-17T10:00:00.000+00:00", "step": "classify", "summary": attack}
+    trace = """<t><testcase name="&lt;img src=x&gt;"><failure>&lt;img src=x&gt;</failure></testcase>
+        <testcase name="b"><failure>Expected: 1, Got: &lt;img src=x&gt;</failure></testcase><testcase name="&lt;img 2&gt;"/></t>"""
+    ticket = read_ticket(DATA / "exemples" / "T-001.eml").model_copy(update={"code_files": {attack: attack}, "body": attack, "trace": trace})
+    diagnostic = {"file": attack, "function": attack, "line": 9, "error_type": attack, "explanation": attack}
+    record = {"category": "code", "failed_test": attack, "summary": attack, "diagnostic": diagnostic,
+              "critique": {"reason": attack, "gives_fix": False, "grounded": True}}  # fmt: skip
+    moments = [{"at": 1.0, "said": attack}]
+    for text in (
+        pages.letter_html(attack), pages.code_html(attack, [{**diagnostic, "line": 1}]), pages.code_html(f"/* {attack} */ \"{attack}\"", []),
+        pages.steps_html([event]), pages.tests_html(trace), pages.problem_html(1, record, ticket, "base"), pages.sent_html(ticket, [record], "base"),
+        pages.player_html(moments), pages.decision_html("/x", attack, [], attack, False), pages.head_html([(attack, "")], attack, attack),
+        pages.tickets_page(["exemples"], "exemples", [{"id": attack, "subject": attack, "files": [attack], "states": {"base": "waiting"}}]),
+        pages.journal_html([event], attack, True),
+    ):  # fmt: skip
+        assert "<img" not in text and "&lt;img" in text
+
+
+def test_the_note_is_written_under_its_line():
+    diagnostic = {"file": "a.c", "function": "f", "line": 2, "error_type": "off-by-one", "explanation": "Trop loin."}
+    rows = pages.code_html("int a;\nint b;\nint c;", [diagnostic]).split("<div")
+    assert " b;" in rows[3] and "line bug" in rows[3] and "Trop loin." in rows[4] and " c;" in rows[5]
+
+
+def test_c_lines_keep_the_lines_and_the_text():
+    code = 'int a; /* un\ndeux */\nchar *s = "/* non */"; // fin\n#include <x.h>\nreturn 0;'
+    lines = pages.c_lines(code)
+    assert [html.unescape(re.sub(r"<[^>]+>", "", line)) for line in lines] == code.split("\n")
+    assert lines[1].startswith('<span class="c-note">deux') and '<span class="c-text">&quot;/* non */&quot;</span>' in lines[2]
+
+
+def test_a_line_out_of_the_code_is_not_lost():
+    ticket = read_ticket(DATA / "exemples" / "T-001.eml")
+    diagnostic = {"file": "my_strrev.c", "function": "f", "line": 999, "error_type": "other", "explanation": "Ailleurs."}
+    record = {"category": "code", "failed_test": None, "summary": "x", "diagnostic": diagnostic, "critique": None}
+    assert "Ailleurs." in pages.problem_html(1, record, ticket, "base")
+
+
+def test_trace_table():
+    trace = "<t><testcase name='a'><failure>x.c:3: Expected: `cba`, Got: `` </failure></testcase><testcase name='b'/></t>"
+    assert "<td>cba</td><td class=\"got\">vide</td>" in pages.tests_html(trace) and "Tests réussis : b" in pages.tests_html(trace)
+    assert pages.tests_html("<cassé") == ""
+
+
+def test_marks_count_the_successful_runs():
+    rows = [{"variant": v, "ticket_id": t, "success": str(ok)} for v, t, ok in (
+        ("base", "T-1", True), ("base", "T-1", True), ("base", "T-2", False), ("base", "T-2", True), ("<b>", "T-2", False))]  # fmt: skip
+    text = pages.marks_html(rows, ("resultats", "runs", "x"), {("base", "T-1")})
+    assert text.index("T-2") < text.index("T-1")  # the hardest first
+    assert '<a class="m3" href="/resultats/runs/x/base/T-1" title="T-1, base : 2 sur 2"' in text
+    assert '<span class="m0" title="T-2, &lt;b&gt; : 0 sur 1">0<' in text and "<b>" not in text
+
+
+def test_waiting_rule_is_the_same_as_in_the_graph():
+    for category in ("code", "trace", "notation", "out_of_scope"):
+        for origin in (None, 1):
+            for treat in (False, True):
+                p = ReopenedProblem(**problem(category), origin=origin, treat=treat)
+                assert pages.is_waiting(p.model_dump()) == p.is_waiting()
+    assert not pages.is_waiting(json.loads(classify(problem("code")))["problems"][0])

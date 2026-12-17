@@ -83,8 +83,12 @@ def main(argv: list[str] | None = None) -> None:
     campaign.add_argument("--out", type=Path, default=Path("runs"), help="dossier des sorties (défaut : runs)")
     campaign.add_argument("--variant", type=variant_name, default="base", help="base, tools (exécute le code), critique (tools, puis relecture du Brouillon) ou planner (critique, avec un plan choisi par le modèle) ; défaut : base")
     campaign.add_argument("--runs", type=int, default=3, help="nombre de lancers (défaut : 3)")
+    site = commands.add_parser("site", help="ouvre le site de démonstration, sur cette machine seulement")
+    site.add_argument("--out", type=Path, default=Path("runs/demo"), help="dossier des sorties (défaut : runs/demo, à part des campagnes)")
+    site.add_argument("--host", default="127.0.0.1", help="adresse d'écoute ; 0.0.0.0 seulement dans un conteneur (défaut : 127.0.0.1)")
+    site.add_argument("--port", type=int, default=8501, help="port (défaut : 8501)")
     args = parser.parse_args(argv)
-    {"process": run_process, "review": run_review, "campaign": run_evaluation}[args.command](args)
+    {"process": run_process, "review": run_review, "campaign": run_evaluation, "site": run_site}[args.command](args)
 
 
 def run_process(args: argparse.Namespace) -> None:
@@ -162,3 +166,13 @@ def run_evaluation(args: argparse.Namespace) -> None:
     write_results(rows, summary, args.out)
     print_summary(summary)
     print(f"\nDétail   : {args.out / 'results.csv'}\nMétriques : {args.out / 'metrics.json'}")
+
+
+def run_site(args: argparse.Namespace) -> None:
+    # Imported here: the other commands do not need a web server.
+    import uvicorn
+
+    from acu.site.server import create_app
+
+    print(f"Site ouvert sur http://localhost:{args.port} (Ctrl+C pour arrêter)", flush=True)
+    uvicorn.run(create_app(args.out), host=args.host, port=args.port, log_level="warning", timeout_graceful_shutdown=2)
