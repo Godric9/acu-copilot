@@ -70,7 +70,7 @@ Le code s'exécute dans le conteneur `sandbox`, un serveur MCP à trois outils :
 
 Le modèle ne peut appeler que les outils de cette liste, et l'application fournit elle-même les fichiers de l'élève. Un problème de format ne lance rien. Le journal montre chaque appel et son résultat. Si la sandbox ne répond pas, `process` continue avec la lecture seule et marque le résultat « partiel » ; une campagne s'arrête.
 
-`--variant` accepte `base`, `tools`, `critique` ou `planner`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. Chaque variante ajoute un motif à la précédente. Seule `base` marche aussi avec `uv run acu` ; les autres ont besoin de Docker.
+`--variant` accepte `base`, `tools`, `critique`, `planner` ou `memory`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. Chaque variante ajoute un motif à la précédente. Seule `base` marche aussi avec `uv run acu` ; les autres ont besoin de Docker.
 
 ### Coding style
 
@@ -106,6 +106,21 @@ Dans les autres variantes, les étapes sont fixes. Avec `planner`, le modèle é
 Le code vérifie le plan avant de lancer quoi que ce soit : actions connues, problèmes existants, ordre, pas de doublon. Un plan refusé revient au modèle avec la liste des erreurs. Après trois plans refusés, ou si le modèle ne répond pas, l'agent suit le plan fixe : les trois actions pour chaque problème. Pour un échec de coding style, le code ajoute lui-même `check_style` puis `diagnose`. La nétiquette, la critique et la validation humaine ne font pas partie du plan : le modèle ne peut pas les sauter.
 
 Le journal montre le plan et l'état de chaque étape (faite, en cours, à faire). Dans `results.csv`, `plan` donne les étapes suivies, `plan_source` leur origine (`model`, `fixed` pour le plan de repli, `code` quand il n'y a rien à choisir) et `plans_refused` le nombre de plans refusés.
+
+## Se souvenir des cas validés
+
+Quand un assistant valide ou modifie un brouillon, la réponse est gardée dans `<dossier des sorties>/memory.sqlite`, quelle que soit la variante. Avec `memory`, l'agent cherche ensuite, pour chaque bug trouvé, deux cas au plus qui ont le même type d'erreur : d'abord ceux du même exercice, puis de la même fonction, puis les plus récents. Le brouillon s'en inspire, pour donner des indices cohérents d'un élève à l'autre.
+
+```bash
+docker compose run --rm app process data/exemples/T-001.eml --variant memory
+```
+
+- Un cas contient l'identifiant du ticket, l'exercice, la fonction, le type d'erreur et la réponse. Ni mail, ni code, ni explication du diagnostic. Le nom, le login et l'adresse de l'élève sont effacés de la réponse.
+- Seule une décision humaine remplit la mémoire : `--auto-approve` n'y écrit rien, et un brouillon rejeté n'est pas gardé.
+- La recherche vient après le diagnostic, sans appel au modèle : un ancien cas change la façon d'écrire l'indice, jamais l'endroit du bug.
+- Un ticket ne retrouve ni ses propres réponses ni celles de ses réouvertures.
+
+Le journal montre les cas retrouvés pour chaque problème. Pour tout oublier, supprimer `memory.sqlite`.
 
 ## Réouverture
 
@@ -172,6 +187,7 @@ Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
 | `journal.md` | le journal lisible : étapes faites, en cours, à faire |
 | `checkpoint.sqlite` | l'état du graphe en pause ; il contient le code de l'élève |
 | `journal.jsonl` | un événement par étape, relié aux coûts par `call_id` |
+| `runs/memory.sqlite` | la mémoire long terme : les réponses validées, sans le nom de l'élève |
 | `runs/costs.csv` | une ligne par appel au modèle : tokens, latence, statut |
 
 ## Tableaux et figures
