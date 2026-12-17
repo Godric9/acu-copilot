@@ -23,6 +23,7 @@ module-name = "acu"
 
 [dependency-groups]
 dev = [
+    "matplotlib>=3.11.2",
     "pytest>=9.2.0",
 ]
 

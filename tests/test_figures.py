@@ -1,4 +1,4 @@
-"""Cost tables, from small campaign files written by hand."""
+"""Cost tables and figures, from small campaign files written by hand."""
 
 import csv
 import json
@@ -59,10 +59,10 @@ def test_costs_are_means_per_run_and_sorted_by_tokens(tmp_path):
     assert (table[0]["timeouts"], table[0]["successes"], table[0]["runs"]) == (1, 0, 2)
 
 
-def test_one_command_writes_every_table(tmp_path):
+def test_one_command_writes_every_table_and_figure(tmp_path):
     main([str(write(tmp_path))])
     out = tmp_path / "figures"
-    assert {p.name for p in out.iterdir()} == {"couts.md"}
+    assert {p.name for p in out.iterdir()} == {"couts.md", "succes.png", "boxplots.png", "histogrammes.png", "cumul.png"}
     text = (out / "couts.md").read_text()
     assert "| base | 2 | 50.0 ± 10.0 |" in text and "non défini" in text
     assert "| T-2 | 300 | 160 | 1.5 | 1 | 0/2 |" in text
