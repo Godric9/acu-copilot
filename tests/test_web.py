@@ -46,6 +46,10 @@ def press(app, label):
     return app
 
 
+def html(app) -> str:
+    return " ".join(e.proto.body for e in app.get("html"))
+
+
 def folder(tmp_path, name) -> Path:
     return tmp_path / "base" / "run1" / name
 
@@ -53,7 +57,7 @@ def folder(tmp_path, name) -> Path:
 def test_process_then_validate(tmp_path, open_page):
     app = press(open_page("exemples", "T-001", *FIRST), "Traiter le Ticket")
     assert app.text_area[0].value == DRAFT["message"]
-    assert any("my_strrev, ligne 18" in c.value for c in app.code)
+    assert "my_strrev.c, ligne 18" in html(app)
     press(app, "Valider la réponse")
     assert (folder(tmp_path, "T-001") / "draft.md").read_text().strip() == DRAFT["message"]
     assert any("validée" in s.value for s in app.success)
@@ -77,10 +81,18 @@ def test_side_problem_treated_from_the_page(tmp_path, open_page):
     app = press(open_page("reouvertures", "T-001", *FIRST), "Traiter le Ticket")
     press(app, "Valider la réponse")
     app = press(open_page("reouvertures", "T-001-R1", *REOPENED, json.dumps(SIDE_DIAGNOSTIC), json.dumps(SIDE_REPLY)), "Traiter le Ticket")
-    assert any("Problème annexe" in w.value for w in app.warning)
-    press(app, "Traiter l'annexe")
+    assert "Problème annexe, sans lien" in html(app)
+    press(app, "Traiter le Problème annexe")
     assert SIDE_REPLY["message"] in app.text_area[0].value
-    assert "Traiter l'annexe" not in [b.label for b in app.button]
+    assert "Traiter le Problème annexe" not in [b.label for b in app.button]
+
+
+def test_a_reopening_without_attachment_shows_the_earlier_code(tmp_path, open_page):
+    body = open_page("reouvertures", "T-272-R1")
+    assert 'class="acu-code"' not in html(body)
+    first = press(open_page("reouvertures", "T-272", REVIEW_OK, classify(problem("notation"))), "Traiter le Ticket")
+    press(first, "Valider la réponse")
+    assert "ce code vient du mail précédent" in html(open_page("reouvertures", "T-272-R1"))
 
 
 def test_critique_is_the_default_agent(tmp_path, open_page, monkeypatch):
@@ -89,7 +101,7 @@ def test_critique_is_the_default_agent(tmp_path, open_page, monkeypatch):
     app = open_page("exemples", "T-001", *answers, variant="critique", server=ToolServer)
     assert AppTest.from_string("from acu.web import page\npage()").run().sidebar.selectbox[2].value == "critique"
     press(app, "Traiter le Ticket")
-    assert any(t.value.startswith("Critique : accepté. La réponse") for t in app.text)
+    assert "Critique : accepté. La réponse" in html(app)
     press(app, "Valider la réponse")
     assert (tmp_path / "critique" / "run1" / "T-001" / "draft.md").exists()
 
@@ -108,12 +120,49 @@ def test_a_crash_is_shown(open_page, monkeypatch):
     assert "disque plein" in app.error[0].value
 
 
-def test_untrusted_text_is_escaped():
+def test_untrusted_text_is_escaped(tmp_path):
     attack = "<img src=x onerror=alert(1)>"
     event = {"status": "ok", "timestamp": "2026-12-17T10:00:00.000+00:00", "step": "classify", "summary": attack}
-    trace = '<testsuite><testcase name="&lt;img src=x&gt;"/></testsuite>'
-    for html in (web.code_html(attack, {1}), web.steps_html([event]), web.tests_html(trace)):
-        assert "<img" not in html and "&lt;img" in html
+    trace = '''<t><testcase name="&lt;img src=x&gt;"><failure>&lt;img src=x&gt;</failure></testcase>
+        <testcase name="b"><failure>Expected: 1, Got: &lt;img src=x&gt;</failure></testcase><testcase name="&lt;img 2&gt;"/></t>'''
+    ticket = web.read_ticket(web.DATA / "exemples" / "T-001.eml")
+    diagnostic = {"file": attack, "function": attack, "line": 1, "error_type": attack, "explanation": attack}
+    record = {"category": "code", "failed_test": attack, "summary": attack, "diagnostic": diagnostic,
+              "critique": {"reason": attack, "gives_fix": False, "grounded": True}}  # fmt: skip
+    for text in (
+        web.letter_html(attack), web.code_html(attack, [diagnostic]), web.steps_html([event]), web.tests_html(trace),
+        web.problem_html(1, record, ticket),
+    ):  # fmt: skip
+        assert "<img" not in text and "&lt;img" in text
+
+
+def test_the_note_is_written_under_its_line():
+    diagnostic = {"file": "a.c", "function": "f", "line": 2, "error_type": "off-by-one", "explanation": "Trop loin."}
+    rows = web.code_html("int a;\nint b;\nint c;", [diagnostic]).split("<div")
+    assert "int b;" in rows[3] and "class=bug" in rows[3] and "Trop loin." in rows[4] and "int c;" in rows[5]
+
+
+def test_a_line_out_of_the_code_is_not_lost():
+    ticket = web.read_ticket(web.DATA / "exemples" / "T-001.eml")
+    diagnostic = {"file": "my_strrev.c", "function": "f", "line": 999, "error_type": "other", "explanation": "Ailleurs."}
+    record = {"category": "code", "failed_test": None, "summary": "x", "diagnostic": diagnostic, "critique": None}
+    assert "Ailleurs." in web.problem_html(1, record, ticket)
+
+
+def test_trace_table():
+    trace = "<t><testcase name='a'><failure>x.c:3: Expected: `cba`, Got: `` </failure></testcase><testcase name='b'/></t>"
+    assert "<td>cba</td><td class=\"got\">vide</td>" in web.tests_html(trace) and "Tests réussis : b" in web.tests_html(trace)
+    assert web.tests_html("<cassé") == ""
+
+
+def test_results_compare_with_the_first_variant():
+    def metrics(success):
+        values = {"success_rate": success, "tokens_per_ticket": 5000, "compute_s_per_ticket": 100}
+        return {"tickets": 37, "runs": 3, **{k: {"mean": v, "std": 0} for k, v in values.items()}}
+
+    text = web.results_html({"base": metrics(0.676), "base-tri": metrics(0.919), "x": metrics(0.5)})
+    assert "Meilleur agent : base-tri" in text and "92 %" in text and "68 % avec base" in text
+    assert " avec " not in web.results_html({"base": metrics(0.676)})
 
 
 def test_markdown_is_escaped():

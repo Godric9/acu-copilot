@@ -10,10 +10,18 @@ fileWatcherType = "none"
 [client]
 toolbarMode = "minimal"
 
+# Neutral surfaces, ballpoint blue for the actions. Red is kept for the corrections, in web.css.
 [theme]
 base = "light"
-primaryColor = "#0b6e74"
-backgroundColor = "#f6f8f9"
-secondaryBackgroundColor = "#e9eef0"
-textColor = "#16202b"
-baseRadius = "small"
+primaryColor = "#1f4aa8"
+backgroundColor = "#fafafa"
+secondaryBackgroundColor = "#f1f1f2"
+textColor = "#171717"
+borderColor = "#e1e1e3"
+baseRadius = "8px"
+showWidgetBorder = true
+headingFontWeights = 500
+
+[theme.sidebar]
+backgroundColor = "#f4f4f5"
+secondaryBackgroundColor = "#ffffff"
