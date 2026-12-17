@@ -4,6 +4,7 @@ from acu.netiquette import split_subject
 from acu.prompts import load_prompt
 from acu.schemas import Classification, Problem
 from acu.state import TicketState
+from acu.style import is_style_test
 from acu.ticket import failed_tests
 
 # Without a classification, the Ticket is handled as in V0: one problem, debugged.
@@ -46,6 +47,9 @@ def make_classify_node(client: ModelClient, journal: Journal):
             if p.failed_test is not None and p.failed_test not in failing:
                 notes.append(f"test inconnu de la trace ignoré : {p.failed_test}")
                 p = p.model_copy(update={"failed_test": None})
+            if p.format_only and is_style_test(p.failed_test, ticket.trace):
+                notes.append("échec de coding style : le formateur ne suffit pas")
+                p = p.model_copy(update={"format_only": False})
             if p.category == "trace" and not failing and not p.format_only:
                 notes.append("aucun test échoué dans la trace : reclassé code")
                 p = p.model_copy(update={"category": "code"})

@@ -1,6 +1,7 @@
 from acu.journal import Journal
 from acu.leak import has_code_block
 from acu.model import ModelClient
+from acu.nodes.diagnose import style_violations
 from acu.nodes.draft import DRAFT_FALLBACK, hint_context
 from acu.prompts import load_prompt
 from acu.schemas import Critique, Diagnostic, Ticket
@@ -16,6 +17,14 @@ def check_facts(reply: str, diagnostic: Diagnostic) -> Critique | None:
     if diagnostic.function not in reply:
         return Critique(reason="La réponse ne nomme pas la fonction du Diagnostic.", gives_fix=False, grounded=False)
     return None
+
+
+def written_by_model(state: TicketState) -> list[bool]:
+    """For each Problem, whether the model wrote the reply. A fixed text needs no review."""
+    return [
+        diagnostic is not None and reply != DRAFT_FALLBACK and not style_violations(state["tool_runs"], i)
+        for i, (diagnostic, reply) in enumerate(zip(state["diagnostics"], state["replies"]), start=1)
+    ]
 
 
 def verdict(critique: Critique) -> str:
@@ -47,8 +56,8 @@ def make_critique_node(client: ModelClient, journal: Journal):
 
     def critique(state: TicketState) -> dict:
         critiques = list(state["critiques"]) or [None] * len(state["problems"])
-        for i, (diagnostic, reply) in enumerate(zip(state["diagnostics"], state["replies"])):
-            if diagnostic is None or reply == DRAFT_FALLBACK:  # a fixed text: nothing to review
+        for i, (written, diagnostic, reply) in enumerate(zip(written_by_model(state), state["diagnostics"], state["replies"])):
+            if not written:
                 critiques[i] = None
             elif critiques[i] is None or not critiques[i].accepted:
                 critiques[i] = review(state["ticket"], diagnostic, reply, f"problème {i + 1}")

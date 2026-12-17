@@ -1,0 +1,60 @@
+From: Xavier Login <xavier.login@epita.fr>
+To: assistants@tickets.example
+Subject: [SHELF][MOULINETTE] Échec du test coding_style
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="acu-boundary"
+
+--acu-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour,
+
+Tous mes tests passent sauf coding_style. J'ai déjà lancé clang-format
+sur shelf.c et il ne change plus rien, donc je ne comprends pas ce que
+la moulinette me reproche.
+
+Merci d'avance pour votre aide.
+
+-- 
+Xavier Login
+ING1 - PSC
+--acu-boundary
+Content-Type: text/x-csrc; charset=utf-8
+Content-Disposition: attachment; filename="shelf.c"
+Content-Transfer-Encoding: 8bit
+
+#include <stddef.h>
+
+static int fits(int width, int height, int depth, int max_width, int max_height)
+{
+    return width <= max_width && height <= max_height && depth > 0;
+}
+
+size_t count_fitting(const int *widths, const int *heights, size_t len)
+{
+    size_t i, count = 0;
+
+    for (i = 0; i < len; i++)
+    {
+        if (fits(widths[i], heights[i], 1, 80, 200))
+            count++;
+    }
+    return count;
+}
+--acu-boundary
+Content-Type: text/xml; charset=utf-8
+Content-Disposition: attachment; filename="trace.xml"
+Content-Transfer-Encoding: 8bit
+
+<testsuites tests="4" failures="1">
+<testsuite tests="4" failures="1">
+<testcase classname="shelf.tests" name="no_item" time="0.001"/>
+<testcase classname="shelf.tests" name="all_fit" time="0.001"/>
+<testcase classname="shelf.tests" name="some_too_wide" time="0.001"/>
+<testcase classname="shelf.style" name="coding_style" time="0.001">
+<failure message="Style check failed." type="style">shelf.c: 2 rules are not respected </failure>
+</testcase>
+</testsuite>
+</testsuites>
+--acu-boundary--

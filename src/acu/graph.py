@@ -6,7 +6,7 @@ from acu.journal import Journal
 from acu.model import ModelClient
 from acu.netiquette import check, rejection_message
 from acu.nodes.classify import FALLBACK_PROBLEM, make_classify_node
-from acu.nodes.critique import after_critique, make_critique_node
+from acu.nodes.critique import after_critique, make_critique_node, written_by_model
 from acu.nodes.diagnose import make_diagnose_node
 from acu.nodes.draft import DRAFT_FALLBACK, make_draft_node
 from acu.nodes.investigate import make_investigate_node
@@ -79,10 +79,10 @@ def missing_parts(state: TicketState) -> list[str]:
             missing.append(f"Diagnostic du problème {i}")
     if DRAFT_FALLBACK in state["draft"].message:
         missing.append("rédaction du Brouillon")
-    for i, (diagnostic, reply, critique) in enumerate(zip(state["diagnostics"], state["replies"], state["critiques"]), start=1):
+    for i, (written, critique) in enumerate(zip(written_by_model(state), state["critiques"]), start=1):
         if critique and not critique.accepted:
             missing.append(f"Brouillon du problème {i}, refusé par la critique")
-        elif critique is None and diagnostic and reply != DRAFT_FALLBACK:
+        elif critique is None and written:
             missing.append(f"critique du Brouillon du problème {i}")
     return missing
 

@@ -200,13 +200,13 @@ class NetiquetteReview(BaseModel):
     failures: list[FuzzyFailure]
 
 
-Action = Literal["compile_code", "run_tests", "diagnose"]
+Action = Literal["compile_code", "run_tests", "check_style", "diagnose"]
 
 
 class PlanStep(BaseModel):
     """One action on one Problem. The list of actions is closed: the model cannot invent one."""
 
-    action: Action
+    action: Action = Field(..., description="Never check_style: the code adds it by itself.")
     problem: int = Field(..., ge=1, description="Number of the problem, as given in the question.")
 
 

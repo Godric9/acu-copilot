@@ -6,11 +6,12 @@ from acu.nodes.diagnose import code_blocks, problem_block
 from acu.prompts import load_prompt
 from acu.schemas import Problem, Ticket, ToolRun
 from acu.state import TicketState
+from acu.style import RULES, is_style_test
 from acu.tools import SandboxError, ToolClient
 
 MAX_ROUNDS = 3  # model answers per Problem
 MAX_CALLS = 2  # tools per answer
-ERROR_KIND = re.compile(r"AddressSanitizer: ([\w-]+)|runtime error: ([^\n]{,60})|(memory leaks)")
+ERROR_KIND = re.compile(r"AddressSanitizer: ([\w-]+)|runtime error: ([^\n]{,60})|(memory leaks)|: (" + "|".join(map(re.escape, RULES)) + ")")
 CODE_LINE = re.compile(r"(?<![\w.-])(?!acu_)([\w.-]+\.c):(\d+)")
 
 
@@ -49,6 +50,10 @@ class Investigator:
     def compile(self, number: int, ticket: Ticket) -> ToolRun:
         """Compile the student's files, without any model call."""
         return self._run_tool(number, ToolCall("compile_code", {}), ticket, None)
+
+    def check_style(self, number: int, ticket: Ticket) -> ToolRun:
+        """Look for broken coding style rules, without any model call."""
+        return self._run_tool(number, ToolCall("check_style", {}), ticket, None)
 
     def test(self, number: int, problem: Problem, ticket: Ticket, compilation: ToolRun) -> list[ToolRun]:
         """Let the model write and run small programs, until the bug is reproduced or the rounds are spent."""
@@ -89,7 +94,11 @@ class Investigator:
 
 
 def make_investigate_node(client: ModelClient, tools: ToolClient, journal: Journal):
-    """Build the node of the fixed workflow: compile, then test, before the Diagnostic of every Problem."""
+    """
+    Build the node of the fixed workflow: compile, then test, before the Diagnostic of every Problem.
+
+    For a coding style failure, only the style is checked.
+    """
     investigator = Investigator(client, tools, journal)
 
     def investigate(state: TicketState) -> dict:
@@ -99,6 +108,9 @@ def make_investigate_node(client: ModelClient, tools: ToolClient, journal: Journ
             if not problem.needs_diagnostic() or not ticket.code_files:
                 continue
             try:
+                if is_style_test(problem.failed_test, ticket.trace):  # the behaviour of the code is not in question
+                    runs.append(investigator.check_style(number, ticket))
+                    continue
                 # The compilation is always useful: the code decides it, not the model.
                 compilation = investigator.compile(number, ticket)
                 runs.append(compilation)

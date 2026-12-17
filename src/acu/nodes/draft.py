@@ -1,12 +1,15 @@
 from acu.journal import Journal
 from acu.model import ModelClient
+from acu.nodes.diagnose import style_violations
 from acu.prompts import load_prompt
 from acu.schemas import Critique, Diagnostic, Draft, Problem, Ticket
 from acu.state import TicketState
+from acu.style import RULES, Violation
 from acu.ticket import numerate
 
 FALLBACK = "Diagnostic automatique indisponible : problème à traiter à la main."
 DRAFT_FALLBACK = "Rédaction automatique indisponible : le Diagnostic est fait, la réponse est à écrire à la main."
+MAX_PLACES = 3  # per coding style rule
 REDIRECTION = (
     "Cette question porte sur la notation : elle ne relève pas des assistants. "
     "Pose-la au responsable d'atelier."
@@ -21,6 +24,18 @@ def format_hint(problem: Problem) -> str:
     """A format failure needs no debugging: the student runs the formatter."""
     test = f"Le test {problem.failed_test}" if problem.failed_test else "Le test de format"
     return f"{test} ne vérifie que la mise en forme de ton code. Lance le formateur sur ton fichier, puis relance la moulinette."
+
+
+def style_hint(problem: Problem, violations: list[Violation]) -> str:
+    """Cite each broken rule by its identifier and its places. The student reads the rule in the official document."""
+    lines = [f"Le test {problem.failed_test} vérifie le coding style, pas le résultat de ton code. Voici ce que j'ai trouvé :"]
+    for rule, meaning in RULES.items():
+        places = [f"{v.file} ligne {v.line}" for v in violations if v.rule == rule]
+        if places:
+            more = f" et {len(places) - MAX_PLACES} autres" if len(places) > MAX_PLACES else ""
+            lines.append(f"- {rule} ({meaning}) : {', '.join(places[:MAX_PLACES])}{more}")
+    lines.append("Cherche chaque règle par son identifiant dans le document de coding style, puis relance la moulinette.")
+    return "\n".join(lines)
 
 
 def hint_context(ticket: Ticket, diagnostic: Diagnostic) -> str:
@@ -66,7 +81,7 @@ def make_draft_node(client: ModelClient, journal: Journal):
         journal.event("draft", "partial", result.call_id, f"{label} : {result.status} : {result.error.splitlines()[0]} ; texte de repli")
         return DRAFT_FALLBACK
 
-    def first_reply(ticket: Ticket, problem: Problem, diagnostic: Diagnostic | None, label: str) -> str:
+    def first_reply(ticket: Ticket, problem: Problem, diagnostic: Diagnostic | None, violations: list[Violation], label: str) -> str:
         """The model writes only about a Diagnostic: every other Problem gets a fixed text."""
         if problem.category == "notation":
             journal.event("draft", "ok", None, f"{label} : Redirection, sans appel au modèle")
@@ -81,6 +96,9 @@ def make_draft_node(client: ModelClient, journal: Journal):
             # Graceful degradation: without a Diagnostic, no model call, a fixed text for the Assistant.
             journal.event("draft", "partial", None, f"{label} : pas de Diagnostic, texte de repli")
             return FALLBACK
+        if violations:
+            journal.event("draft", "ok", None, f"{label} : règles de coding style citées, sans appel au modèle")
+            return style_hint(problem, violations)
         return hint(ticket, diagnostic, label)
 
     def draft(state: TicketState) -> dict:
@@ -94,7 +112,8 @@ def make_draft_node(client: ModelClient, journal: Journal):
             ]
         else:
             replies = [
-                first_reply(ticket, p, d, f"problème {i}") for i, (p, d) in enumerate(zip(problems, diagnostics), start=1)
+                first_reply(ticket, p, d, style_violations(state["tool_runs"], i), f"problème {i}")
+                for i, (p, d) in enumerate(zip(problems, diagnostics), start=1)
             ]
 
         if len(replies) == 1:

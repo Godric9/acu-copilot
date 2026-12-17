@@ -5,6 +5,7 @@ from acu.nodes.investigate import Investigator
 from acu.prompts import load_prompt
 from acu.schemas import Plan, PlanStep, Problem, Ticket, ToolRun
 from acu.state import TicketState
+from acu.style import is_style_test
 from acu.tools import SandboxError, ToolClient
 
 MAX_PLANS = 3  # plans asked to the model before the fixed one
@@ -30,6 +31,8 @@ def check_plan(plan: Plan, numbers: list[int]) -> list[str]:
             errors.append(f"{label} : problème inconnu ou sans bug à chercher, choisis parmi {numbers}")
         elif (step.action, step.problem) in done:
             errors.append(f"{label} : déjà dans le plan")
+        elif step.action == "check_style":
+            errors.append(f"{label} : réservé aux tests de coding style, choisis une autre action")
         elif ("diagnose", step.problem) in done:
             errors.append(f"{label} : vient après diagnose, son résultat ne servirait pas")
         elif step.action == "run_tests" and ("compile_code", step.problem) not in done:
@@ -76,16 +79,22 @@ def make_plan_node(client: ModelClient, journal: Journal):
     def plan(state: TicketState) -> dict:
         ticket, problems = state["ticket"], state["problems"]
         numbers = [i for i, p in enumerate(problems, start=1) if p.needs_diagnostic()]
+        # A coding style failure leaves nothing to choose: its steps are added by the code.
+        style = [n for n in numbers if ticket.code_files and is_style_test(problems[n - 1].failed_test, ticket.trace)]
+        numbers = [n for n in numbers if n not in style]
         source, call_id, refused = "code", None, 0
         if not numbers:
-            chosen = fixed_plan([], (), "Rien à déboguer.")
-            journal.event("plan", "ok", None, "rien à déboguer, aucune étape")
+            chosen = fixed_plan([], (), "Aucun bug à chercher.")
+            if not style:
+                journal.event("plan", "ok", None, "rien à déboguer, aucune étape")
         elif not ticket.code_files:  # nothing to run: the Diagnostic will say so
             chosen = fixed_plan(numbers, ("diagnose",), "Aucun fichier .c joint.")
         else:
             chosen, call_id, refused = choose(ticket, problems, numbers)
             source = "model" if chosen else "fixed"
             chosen = chosen or fixed_plan(numbers, ("compile_code", "run_tests", "diagnose"), "Plan fixe : aucun plan valide du modèle.")
+        style_steps = [PlanStep(action=a, problem=n) for n in style for a in ("check_style", "diagnose")]
+        chosen = chosen.model_copy(update={"steps": [*style_steps, *chosen.steps]})
         for position, step in enumerate(chosen.steps, start=1):
             journal.event("plan", "ok", call_id, step_label(position, step))
         return {"plan": chosen, "plan_source": source, "plans_refused": refused, "steps_done": 0}
@@ -104,6 +113,8 @@ def make_execute_node(client: ModelClient, tools: ToolClient, journal: Journal):
         if any(run.status == "unreachable" for run in state["tool_runs"]):
             return []  # already known: do not wait for it again
         try:
+            if step.action == "check_style":
+                return [investigator.check_style(number, state["ticket"])]
             if step.action == "compile_code":
                 return [investigator.compile(number, state["ticket"])]
             # check_plan guarantees this compilation

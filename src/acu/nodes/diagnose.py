@@ -3,6 +3,7 @@ from acu.model import ModelClient
 from acu.prompts import load_prompt
 from acu.schemas import Diagnostic, Problem, Ticket, ToolRun
 from acu.state import TicketState
+from acu.style import Violation
 from acu.ticket import numerate
 
 
@@ -38,6 +39,11 @@ def useful_runs(runs: list[ToolRun], number: int) -> list[ToolRun]:
     ]
 
 
+def style_violations(runs: list[ToolRun], number: int) -> list[Violation]:
+    """The broken coding style rules found for one Problem. Empty when its test is not about the style."""
+    return [v for run in runs if (run.problem, run.tool) == (number, "check_style") for v in Violation.parse(run.output)]
+
+
 def make_diagnoser(client: ModelClient, journal: Journal):
     """Build the function that asks the model where the bug of one Problem is."""
 
@@ -48,6 +54,13 @@ def make_diagnoser(client: ModelClient, journal: Journal):
         if not ticket.code_files:
             journal.event("diagnose", "error", None, f"{label} : aucun fichier .c joint")
             return None
+        if violations := style_violations(state["tool_runs"], number):
+            first = violations[0]  # the Draft cites them all
+            journal.event("diagnose", "ok", None, f"{label} : {first.rule}, {first.file} ligne {first.line}, sans appel au modèle")
+            return Diagnostic(
+                file=first.file, function=first.function, line=first.line, error_type="coding-style",
+                explanation=f"Règles enfreintes : {', '.join(sorted({v.rule for v in violations}))}.",
+            )
         system = load_prompt("diagnose")
         question = f"{problem_block(problem)}\n\n{code_blocks(ticket)}\n\n<trace>\n{ticket.trace}\n</trace>"
         if runs := useful_runs(state["tool_runs"], number):
