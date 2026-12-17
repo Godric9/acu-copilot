@@ -66,11 +66,24 @@ Par défaut (variante `base`), le diagnostic vient de la seule lecture du code. 
 docker compose run --rm app process data/exemples/T-001.eml --variant tools
 ```
 
-Le code s'exécute dans le conteneur `sandbox`, un serveur MCP à deux outils : `compile_code` (gcc `-Wall -Wextra -Werror -std=c99`) et `run_test`. Ce conteneur n'a pas de réseau : l'application lui parle par un socket Unix. Son disque est en lecture seule, sa mémoire et son processeur sont limités, et un programme est arrêté après 5 secondes. Les accès mémoire invalides, les fuites et les débordements d'entiers sont signalés avec leur ligne.
+Le code s'exécute dans le conteneur `sandbox`, un serveur MCP à trois outils : `compile_code` (gcc `-Wall -Wextra -Werror -std=c99`), `run_test` et `check_style`. Ce conteneur n'a pas de réseau : l'application lui parle par un socket Unix. Son disque est en lecture seule, sa mémoire et son processeur sont limités, et un programme est arrêté après 5 secondes. Les accès mémoire invalides, les fuites et les débordements d'entiers sont signalés avec leur ligne.
 
 Le modèle ne peut appeler que les outils de cette liste, et l'application fournit elle-même les fichiers de l'élève. Un problème de format ne lance rien. Le journal montre chaque appel et son résultat. Si la sandbox ne répond pas, `process` continue avec la lecture seule et marque le résultat « partiel » ; une campagne s'arrête.
 
 `--variant` accepte `base`, `tools`, `critique` ou `planner`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. Chaque variante ajoute un motif à la précédente. Seule `base` marche aussi avec `uv run acu` ; les autres ont besoin de Docker.
+
+### Coding style
+
+Quand le test échoué vérifie le coding style (`data/exemples/T-003.eml`), l'agent ne cherche pas de bug : il appelle `check_style`, qui lit le code sans l'exécuter et vérifie quatre règles. Le brouillon cite l'identifiant de chaque règle enfreinte et ses lignes, sans appel au modèle.
+
+| Règle | Résumé écrit par le groupe |
+|---|---|
+| `fun.length` | le corps d'une fonction tient en 40 lignes au plus ; commentaires, lignes vides et accolades seules ne comptent pas |
+| `fun.arg.count` | une fonction prend 4 arguments au plus |
+| `decl.single` | une ligne déclare une seule variable |
+| `file.trailing` | une ligne ne finit pas par un espace |
+
+Un test est reconnu par son nom (`style`, `tidy`) ou parce que son message cite une de ces règles. Si aucune des quatre n'est enfreinte, le modèle fait le diagnostic à partir de la trace. Un échec `clang-format` reste à part : le brouillon dit seulement de lancer le formateur. La variante `base` n'a pas d'outil : le modèle répond seul.
 
 ## Relire le brouillon
 
@@ -90,7 +103,7 @@ Dans les autres variantes, les étapes sont fixes. Avec `planner`, le modèle é
 | `run_tests` | écrit et lance de petits programmes ; demande `compile_code` avant |
 | `diagnose` | localise le bug ; obligatoire, en dernier pour chaque problème |
 
-Le code vérifie le plan avant de lancer quoi que ce soit : actions connues, problèmes existants, ordre, pas de doublon. Un plan refusé revient au modèle avec la liste des erreurs. Après trois plans refusés, ou si le modèle ne répond pas, l'agent suit le plan fixe : les trois actions pour chaque problème. La nétiquette, la critique et la validation humaine ne font pas partie du plan : le modèle ne peut pas les sauter.
+Le code vérifie le plan avant de lancer quoi que ce soit : actions connues, problèmes existants, ordre, pas de doublon. Un plan refusé revient au modèle avec la liste des erreurs. Après trois plans refusés, ou si le modèle ne répond pas, l'agent suit le plan fixe : les trois actions pour chaque problème. Pour un échec de coding style, le code ajoute lui-même `check_style` puis `diagnose`. La nétiquette, la critique et la validation humaine ne font pas partie du plan : le modèle ne peut pas les sauter.
 
 Le journal montre le plan et l'état de chaque étape (faite, en cours, à faire). Dans `results.csv`, `plan` donne les étapes suivies, `plan_source` leur origine (`model`, `fixed` pour le plan de repli, `code` quand il n'y a rien à choisir) et `plans_refused` le nombre de plans refusés.
 
