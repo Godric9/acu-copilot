@@ -10,16 +10,16 @@ from acu.graph import build_graph
 from acu.journal import Journal
 from acu.model import ModelClient, ollama_chat
 from acu.netiquette import Violation
-from acu.schemas import Critique, Decision, Diagnostic, Draft, NetiquetteReview, Problem, Ticket, ToolRun
+from acu.schemas import Critique, Decision, Diagnostic, Draft, NetiquetteReview, Plan, PlanStep, Problem, Ticket, ToolRun
 from acu.tools import ToolClient
 
 # The only classes a checkpoint may rebuild: without this list, LangGraph loads any class named in the file.
 STATE_TYPES = [
     (c.__module__, c.__name__)
-    for c in (Ticket, Violation, NetiquetteReview, Problem, Diagnostic, Draft, Critique, Decision, ToolRun)
+    for c in (Ticket, Violation, NetiquetteReview, Problem, Diagnostic, Draft, Critique, Decision, ToolRun, Plan, PlanStep)
 ]
 # The configurations to compare. Each one adds a pattern to the previous one.
-CONFIGURATIONS = ("base", "tools", "critique")
+CONFIGURATIONS = ("base", "tools", "critique", "planner")
 OUTPUTS = [
     "checkpoint.sqlite", "checkpoint.sqlite-wal", "checkpoint.sqlite-shm", "journal.jsonl", "journal.md",
     "netiquette_review.json", "problems.json", "proposal.md", "decision.json", "draft.md", "rejection.md", "observation.json",
@@ -53,11 +53,13 @@ def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: b
     level = CONFIGURATIONS.index(configuration(variant))
     tools = (tools or ToolClient()) if level >= CONFIGURATIONS.index("tools") else None
     critique = level >= CONFIGURATIONS.index("critique")
+    planner = level >= CONFIGURATIONS.index("planner")
     client = ModelClient(out / "costs.csv", journal, variant=variant, run=run, chat=chat)
     with SqliteSaver.from_conn_string(str(out_dir / "checkpoint.sqlite")) as saver:
         saver.serde = JsonPlusSerializer(allowed_msgpack_modules=STATE_TYPES)
         try:
-            yield build_graph(client, journal, auto_approve, saver, tools, critique), {"configurable": {"thread_id": ticket_id}}
+            graph = build_graph(client, journal, auto_approve, saver, tools, critique, planner)
+            yield graph, {"configurable": {"thread_id": ticket_id}}
         finally:
             if journal.path.exists():
                 journal.write_markdown()
@@ -79,6 +81,7 @@ def process_ticket(
     Ticket breaks the Netiquette or auto_approve is set (evaluation campaigns).
     The "tools" variants run the student's code in the sandbox before the Diagnostic.
     The "critique" variants do the same, and review the Draft before the Assistant reads it.
+    The "planner" variants do the same, but the model plans which steps look for the bugs.
     costs.csv is shared in <out>: its rows carry variant and run.
     """
     out_dir = ticket_dir(ticket.id, out, variant, run)
@@ -86,7 +89,8 @@ def process_ticket(
     for name in OUTPUTS:  # a rerun replaces its outputs: an old draft.md would look validated
         (out_dir / name).unlink(missing_ok=True)
     state = {
-        "ticket": ticket, "violations": [], "review": None, "problems": [], "tool_runs": [], "diagnostics": [],
+        "ticket": ticket, "violations": [], "review": None, "problems": [],
+        "plan": None, "plan_source": "", "plans_refused": 0, "steps_done": 0, "tool_runs": [], "diagnostics": [],
         "replies": [], "critiques": [], "revisions": 0, "draft": None, "decision": None, "out_dir": out_dir,
     }
     with open_graph(out_dir, out, variant, run, auto_approve, chat, tools) as (graph, config):

@@ -55,7 +55,7 @@ def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClie
 
     observation = {
         "sha256": case.sha256, "latency_s": round(latency_s, 3), "error": error,
-        "netiquette": [], "review": [], "problems": [], "tools": [], "revisions": 0, "draft": None,
+        "netiquette": [], "review": [], "problems": [], "plan": [], "plan_source": "", "plans_refused": 0, "tools": [], "revisions": 0, "draft": None,
         "calls": read_costs(out)[before:],  # the rows of this Ticket only: costs.csv also keeps older runs
     }
     if state:
@@ -63,6 +63,8 @@ def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClie
         observation["review"] = [f.rule for f in state["review"].failures] if state["review"] else []
         observation["problems"] = problem_records(state)
         observation["revisions"] = state["revisions"]
+        observation["plan"] = [f"{s.action} {s.problem}" for s in state["plan"].steps] if state["plan"] else []
+        observation["plan_source"], observation["plans_refused"] = state["plan_source"], state["plans_refused"]
         observation["tools"] = [f"{r.tool} {r.status}" for r in state["tool_runs"]]
         observation["draft"] = state["draft"].message if state["draft"] else None
     return observation
@@ -129,6 +131,9 @@ def result_row(case: Case, variant: str, run: int, observation: dict) -> dict:
         "tokens": sum(int(call["total_tokens"]) for call in calls),
         "calls": len(calls),
         "model_steps": len(steps),
+        "plan": " ; ".join(observation.get("plan", [])),
+        "plan_source": observation.get("plan_source", ""),
+        "plans_refused": observation.get("plans_refused", 0),
         "tools": " ; ".join(observation.get("tools", [])),
         "revisions": observation.get("revisions", 0),  # older observations have no critique
         "refused": sum(not c["grounded"] or c["gives_fix"] for p in observation["problems"] if (c := p.get("critique"))),

@@ -186,3 +186,13 @@ def test_results_count_the_revisions(tmp_path, folder):
     run_campaign(cases, tmp_path / "runs", "critique", 1, chat=server, tools=ToolClient(sandbox.server))
     rows = collect_results(cases, tmp_path / "runs")
     assert [(row["revisions"], row["refused"]) for row in rows] == [(MAX_REVISIONS, 1), (0, 0), (0, 0)]
+
+
+def test_results_show_the_plan(tmp_path, folder):
+    plan = json.dumps({"reason": "Lire suffit.", "steps": [{"action": "diagnose", "problem": 1}]})
+    accepted = json.dumps({"reason": "Rien à redire.", "gives_fix": False, "grounded": True})
+    cases = load_cases(folder)
+    server = FakeServer(*TRACE_OK[:2], plan, *TRACE_OK[2:], accepted, *NOTATION_OK)
+    run_campaign(cases, tmp_path / "runs", "planner", 1, chat=server, tools=ToolClient(FakeSandbox().server))
+    rows = collect_results(cases, tmp_path / "runs")
+    assert [(r["plan"], r["plan_source"], r["tools"]) for r in rows] == [("diagnose 1", "model", ""), ("", "", ""), ("", "code", "")]

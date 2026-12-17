@@ -11,6 +11,7 @@ from acu.nodes.diagnose import make_diagnose_node
 from acu.nodes.draft import DRAFT_FALLBACK, make_draft_node
 from acu.nodes.investigate import make_investigate_node
 from acu.nodes.netiquette_review import make_netiquette_review_node
+from acu.nodes.plan import after_plan, make_execute_node, make_plan_node
 from acu.nodes.validate import make_validate_node
 from acu.state import TicketState
 from acu.tools import ToolClient
@@ -140,6 +141,7 @@ def build_graph(
     checkpointer=None,
     tools: ToolClient | None = None,
     critique: bool = False,
+    planner: bool = False,
 ):
     """
     Wire the workflow. Two branches: the formal Netiquette check, then whether any Problem needs a Diagnostic.
@@ -149,6 +151,8 @@ def build_graph(
 
     With tools, investigate runs the student's code in the sandbox just before diagnose.
     With critique, the Draft is reviewed before prepare, and goes back to draft while it is refused (bounded).
+    With planner, the model chooses the steps between classify and draft: plan, then execute once per step.
+    The Netiquette, the critique and the validation are not in the plan: the model cannot skip them.
 
     validate pauses the graph until the Assistant decides. The pause needs a checkpointer, auto_approve does not.
     """
@@ -158,7 +162,6 @@ def build_graph(
     graph.add_node("reject", make_reject_node(journal))
     graph.add_node("netiquette_review", make_netiquette_review_node(client, journal))
     graph.add_node("classify", make_classify_node(client, journal))
-    graph.add_node("diagnose", make_diagnose_node(client, journal))
     graph.add_node("draft", make_draft_node(client, journal))
     graph.add_node("prepare", make_prepare_node(journal))
     graph.add_node("validate", make_validate_node(journal, auto_approve))
@@ -169,13 +172,21 @@ def build_graph(
     graph.add_conditional_edges("netiquette", after_netiquette, ["reject", "netiquette_review"])
     graph.add_edge("reject", END)
     graph.add_edge("netiquette_review", "classify")
-    before_diagnose = "diagnose"
-    if tools:
-        before_diagnose = "investigate"
-        graph.add_node("investigate", make_investigate_node(client, tools, journal))
-        graph.add_edge("investigate", "diagnose")
-    graph.add_conditional_edges("classify", after_classify, {"diagnose": before_diagnose, "draft": "draft"})
-    graph.add_edge("diagnose", "draft")
+    if planner:
+        graph.add_node("plan", make_plan_node(client, journal))
+        graph.add_node("execute", make_execute_node(client, tools, journal))
+        graph.add_edge("classify", "plan")
+        graph.add_conditional_edges("plan", after_plan, ["execute", "draft"])
+        graph.add_conditional_edges("execute", after_plan, ["execute", "draft"])
+    else:
+        graph.add_node("diagnose", make_diagnose_node(client, journal))
+        before_diagnose = "diagnose"
+        if tools:
+            before_diagnose = "investigate"
+            graph.add_node("investigate", make_investigate_node(client, tools, journal))
+            graph.add_edge("investigate", "diagnose")
+        graph.add_conditional_edges("classify", after_classify, {"diagnose": before_diagnose, "draft": "draft"})
+        graph.add_edge("diagnose", "draft")
     if critique:
         graph.add_node("critique", make_critique_node(client, journal))
         graph.add_edge("draft", "critique")
