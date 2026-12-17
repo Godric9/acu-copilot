@@ -41,21 +41,21 @@ def make_classify_node(client: ModelClient, journal: Journal):
 
         # Trust boundary: the model may still name a test that does not fail, or invent one.
         problems = []
-        unknown = []
+        notes = []
         for p in result.value.problems:
             if p.failed_test is not None and p.failed_test not in failing:
-                unknown.append(p.failed_test)
+                notes.append(f"test inconnu de la trace ignoré : {p.failed_test}")
                 p = p.model_copy(update={"failed_test": None})
+            if p.category == "trace" and not failing and not p.format_only:
+                notes.append("aucun test échoué dans la trace : reclassé code")
+                p = p.model_copy(update={"category": "code"})
             problems.append(p)
 
         labels = ", ".join(
             p.category + (f" ({p.failed_test})" if p.failed_test else "") + (" format" if p.format_only else "")
             for p in problems
         )
-        if unknown:
-            journal.event("classify", "partial", result.call_id, f"{labels} ; test inconnu de la trace ignoré : {', '.join(unknown)}")
-        else:
-            journal.event("classify", "ok", result.call_id, labels)
+        journal.event("classify", "partial" if notes else "ok", result.call_id, " ; ".join([labels, *notes]))
         return {"problems": problems, "diagnostics": [None] * len(problems)}
 
     return classify

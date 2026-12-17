@@ -113,6 +113,21 @@ def test_test_name_not_in_the_trace_is_dropped(tmp_path):
     assert events[3]["status"] == "partial" and "invented_test" in events[3]["summary"]
 
 
+def test_trace_problem_without_failing_test_becomes_code(tmp_path, no_attachment):
+    state, server, out_dir, events, costs = run(tmp_path, no_attachment, REVIEW_OK, classify(problem("trace", "invented_test")))
+
+    [found] = state["problems"]
+    assert (found.category, found.failed_test) == ("code", None)
+    assert "invented_test" in events[3]["summary"] and "reclassé code" in events[3]["summary"]
+
+
+def test_format_failure_without_trace_is_still_not_debugged(tmp_path, no_attachment):
+    state, *_ = run(tmp_path, no_attachment, REVIEW_OK, classify(problem("trace", format_only=True)))
+
+    assert state["problems"][0].category == "trace"
+    assert state["violations"] == [] and "formateur" in state["draft"].message
+
+
 def test_unknown_category_falls_back_to_one_code_problem(tmp_path):
     answers = (REVIEW_OK, *[classify(problem("hors périmètre"))] * MAX_ATTEMPTS, json.dumps(DIAGNOSTIC), json.dumps(DRAFT))
     state, server, out_dir, events, costs = run(tmp_path, TICKET, *answers)
