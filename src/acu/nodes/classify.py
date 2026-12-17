@@ -1,8 +1,9 @@
+from acu.history import history_block
 from acu.journal import Journal
 from acu.model import ModelClient
 from acu.netiquette import split_subject
 from acu.prompts import load_prompt
-from acu.schemas import Classification, Problem
+from acu.schemas import Classification, Problem, ReopenedClassification, ReopenedProblem
 from acu.state import TicketState
 from acu.style import is_style_test
 from acu.ticket import failed_tests
@@ -16,6 +17,10 @@ FALLBACK_PROBLEM = Problem(
 )
 
 
+def origin_label(problem: ReopenedProblem) -> str:
+    return "Problème annexe" if problem.is_side else f"suite du problème {problem.origin}"
+
+
 def make_classify_node(client: ModelClient, journal: Journal):
     """Build the node that splits the Ticket into Problems and gives each one a Category."""
 
@@ -24,17 +29,24 @@ def make_classify_node(client: ModelClient, journal: Journal):
         _, summary = split_subject(ticket.subject)
         # Computed from the XML, not read by the model: it picked a passing test 2 times out of 3.
         failing = failed_tests(ticket.trace)
+        history = state["history"]
+        # Another schema for a Réouverture: the prompt of the other Tickets stays the same.
+        schema, system, context = Classification, load_prompt("classify"), ""
+        if history:
+            schema = ReopenedClassification
+            system += load_prompt("classify_reopened")
+            context = f"{history_block(history)}\n\n"
         messages = [
-            {"role": "system", "content": load_prompt("classify")},
+            {"role": "system", "content": system},
             {
                 "role": "user",
                 "content": (
-                    f"<summary>{summary}</summary>\n\n<body>\n{ticket.body}\n</body>\n\n"
+                    f"{context}<summary>{summary}</summary>\n\n<body>\n{ticket.body}\n</body>\n\n"
                     f"<failed_tests>{', '.join(sorted(failing)) or 'none'}</failed_tests>\n\n<trace>\n{ticket.trace}\n</trace>"
                 ),
             },
         ]
-        result = client.call(messages, Classification, ticket.id, "classify", think=False)
+        result = client.call(messages, schema, ticket.id, "classify", think=False)
 
         if result.status != "ok":
             journal.event("classify", "partial", result.call_id, f"{result.status} ; un seul problème de code par défaut")
@@ -53,10 +65,16 @@ def make_classify_node(client: ModelClient, journal: Journal):
             if p.category == "trace" and not failing and not p.format_only:
                 notes.append("aucun test échoué dans la trace : reclassé code")
                 p = p.model_copy(update={"category": "code"})
+            if isinstance(p, ReopenedProblem):
+                if p.origin is not None and not 1 <= p.origin <= len(history.problems):
+                    notes.append(f"problème d'origine {p.origin} inconnu : traité comme annexe")
+                    p = p.model_copy(update={"origin": None})
+                p = p.model_copy(update={"treat": False})  # only the Assistant decides
             problems.append(p)
 
         labels = ", ".join(
             p.category + (f" ({p.failed_test})" if p.failed_test else "") + (" format" if p.format_only else "")
+            + (f" ({origin_label(p)})" if isinstance(p, ReopenedProblem) else "")
             for p in problems
         )
         journal.event("classify", "partial" if notes else "ok", result.call_id, " ; ".join([labels, *notes]))

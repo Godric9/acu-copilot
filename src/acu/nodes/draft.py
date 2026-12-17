@@ -1,3 +1,4 @@
+from acu.history import earlier_answer
 from acu.journal import Journal
 from acu.model import ModelClient
 from acu.nodes.diagnose import style_violations
@@ -17,6 +18,11 @@ REDIRECTION = (
 PERMANENCE = (
     "Un ticket sert à signaler une erreur précise, visible dans ta trace ou dans ton code. "
     "Pour cette question, passe en permanence : un assistant t'y aidera."
+)
+
+NEW_TICKET = (
+    "Ce problème n'a pas de lien avec ton ticket d'origine : un ticket ne traite qu'un sujet. "
+    "Ouvre un nouveau ticket pour celui-ci, avec ta trace et ton code."
 )
 
 
@@ -64,9 +70,12 @@ def make_draft_node(client: ModelClient, journal: Journal):
     After a critique, it runs again and rewrites only the refused parts.
     """
 
-    def hint(ticket: Ticket, diagnostic: Diagnostic, label: str, refused: tuple[str, Critique] | None = None) -> str:
+    def hint(ticket: Ticket, diagnostic: Diagnostic, earlier: str, label: str, refused: tuple[str, Critique] | None = None) -> str:
         """Ask the model for a hint-only reply about one Diagnostic; fall back to a fixed text."""
         system, question = load_prompt("draft"), hint_context(ticket, diagnostic)
+        if earlier:
+            system += load_prompt("draft_reopened")
+            question += earlier
         if refused:
             reply, critique = refused
             system += load_prompt("draft_revision")
@@ -81,14 +90,20 @@ def make_draft_node(client: ModelClient, journal: Journal):
         journal.event("draft", "partial", result.call_id, f"{label} : {result.status} : {result.error.splitlines()[0]} ; texte de repli")
         return DRAFT_FALLBACK
 
-    def first_reply(ticket: Ticket, problem: Problem, diagnostic: Diagnostic | None, violations: list[Violation], label: str) -> str:
+    def first_reply(state: TicketState, number: int) -> str:
         """The model writes only about a Diagnostic: every other Problem gets a fixed text."""
+        problem, diagnostic = state["problems"][number - 1], state["diagnostics"][number - 1]
+        violations = style_violations(state["tool_runs"], number)
+        label = f"problème {number}"
         if problem.category == "notation":
             journal.event("draft", "ok", None, f"{label} : Redirection, sans appel au modèle")
             return REDIRECTION
         if problem.category == "out_of_scope":
             journal.event("draft", "ok", None, f"{label} : rappel des permanences, sans appel au modèle")
             return PERMANENCE
+        if problem.is_waiting():
+            journal.event("draft", "ok", None, f"{label} : Problème annexe, invitation à ouvrir un nouveau Ticket, sans appel au modèle")
+            return NEW_TICKET
         if problem.format_only:
             journal.event("draft", "ok", None, f"{label} : format, sans appel au modèle")
             return format_hint(problem)
@@ -99,22 +114,21 @@ def make_draft_node(client: ModelClient, journal: Journal):
         if violations:
             journal.event("draft", "ok", None, f"{label} : règles de coding style citées, sans appel au modèle")
             return style_hint(problem, violations)
-        return hint(ticket, diagnostic, label)
+        return hint(state["ticket"], diagnostic, earlier_answer(state["history"], problem), label)
 
     def draft(state: TicketState) -> dict:
-        ticket, problems, diagnostics = state["ticket"], state["problems"], state["diagnostics"]
-        revisions = state["revisions"]
-        if state["critiques"]:
-            revisions += 1
-            replies = [
-                hint(ticket, d, f"révision {revisions}, problème {i}", (reply, c)) if c and not c.accepted else reply
-                for i, (d, reply, c) in enumerate(zip(diagnostics, state["replies"], state["critiques"]), start=1)
-            ]
-        else:
-            replies = [
-                first_reply(ticket, p, d, style_violations(state["tool_runs"], i), f"problème {i}")
-                for i, (p, d) in enumerate(zip(problems, diagnostics), start=1)
-            ]
+        problems = state["problems"]
+        critiques = state["critiques"] or [None] * len(problems)
+        revisions = state["revisions"] + any(c and not c.accepted for c in critiques)
+        replies = []
+        for i, (problem, diagnostic, critique) in enumerate(zip(problems, state["diagnostics"], critiques), start=1):
+            reply = state["replies"][i - 1] if state["replies"] else ""
+            if not reply:
+                reply = first_reply(state, i)
+            elif critique and not critique.accepted:
+                earlier = earlier_answer(state["history"], problem)
+                reply = hint(state["ticket"], diagnostic, earlier, f"révision {revisions}, problème {i}", (reply, critique))
+            replies.append(reply)
 
         if len(replies) == 1:
             message = replies[0]

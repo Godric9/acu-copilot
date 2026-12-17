@@ -7,9 +7,10 @@ from pydantic import ValidationError
 from acu.campaign import collect_results, print_summary, run_campaign, summarize, write_results
 from acu.evaluate import load_cases
 from acu.graph import missing_parts
+from acu.nodes.classify import origin_label
 from acu.nodes.critique import verdict
 from acu.process import configuration, process_ticket, resume_ticket, ticket_dir
-from acu.schemas import Decision
+from acu.schemas import Decision, ReopenedProblem
 from acu.ticket import read_ticket
 
 
@@ -42,12 +43,16 @@ def print_ticket(state: dict) -> None:
         test = f" ({p.failed_test})" if p.failed_test else ""
         if d:
             outcome = f"{d.file}, {d.function}, ligne {d.line}, {d.error_type}"
+        elif p.is_waiting():
+            outcome = "PROBLÈME ANNEXE, invitation à ouvrir un nouveau Ticket"
         elif p.needs_diagnostic():
             outcome = "Diagnostic indisponible"
         else:
             outcome = {"notation": "Redirection", "out_of_scope": "rappel des permanences"}.get(p.category, "format")
         print(f"Problème {i} : {p.category}{test}, {outcome}")
         print(f"  Question   : {p.summary}")
+        if isinstance(p, ReopenedProblem):
+            print(f"  Historique : {origin_label(p)}")
         if d:
             print(f"  Diagnostic : {d.explanation}")
         if c:
@@ -72,6 +77,7 @@ def main(argv: list[str] | None = None) -> None:
     action.add_argument("--approve", action="store_true", help="valide le Brouillon tel quel")
     action.add_argument("--edit", type=Path, metavar="FICHIER", help="remplace le Brouillon par le texte de ce fichier")
     action.add_argument("--reject", metavar="COMMENTAIRE", help="rejette le Brouillon, avec la raison")
+    action.add_argument("--treat-side", action="store_true", help="Réouverture : traite maintenant les Problèmes annexes, puis attend une nouvelle décision")
     campaign = commands.add_parser("campaign", help="traite un jeu de Tickets annotés plusieurs fois et mesure l'Agent")
     campaign.add_argument("folder", type=Path, help="dossier des Tickets : un .eml et un .json de même nom par Ticket")
     campaign.add_argument("--out", type=Path, default=Path("runs"), help="dossier des sorties (défaut : runs)")
@@ -98,16 +104,18 @@ def run_process(args: argparse.Namespace) -> None:
         if state["decision"]:
             print(f"Validé automatiquement : {out_dir / 'draft.md'}")
         else:
-            print_choices(args, ticket.id, out_dir)
+            print_choices(args, state, out_dir)
     print(f"Journal    : {out_dir / 'journal.md'}")
 
 
-def print_choices(args: argparse.Namespace, ticket_id: str, out_dir: Path) -> None:
-    command = f"acu review {ticket_id} --out {args.out} --variant {args.variant} --run {args.run}"
+def print_choices(args: argparse.Namespace, state: dict, out_dir: Path) -> None:
+    command = f"acu review {state['ticket'].id} --out {args.out} --variant {args.variant} --run {args.run}"
     print("En attente de ta décision :")
     print(f"  {command} --approve")
     print(f"  {command} --edit FICHIER        (pars de {out_dir / 'proposal.md'})")
     print(f'  {command} --reject "raison"')
+    if any(p.is_waiting() for p in state["problems"]):
+        print(f"  {command} --treat-side          (traite le Problème annexe ici ; --approve propose un nouveau Ticket)")
 
 
 def run_review(args: argparse.Namespace) -> None:
@@ -116,6 +124,8 @@ def run_review(args: argparse.Namespace) -> None:
             decision = Decision(action="approve")
         elif args.edit:
             decision = Decision(action="edit", message=args.edit.read_text(encoding="utf-8"))
+        elif args.treat_side:
+            decision = Decision(action="treat_side")
         elif args.reject is not None:
             decision = Decision(action="reject", comment=args.reject)
         else:
@@ -127,10 +137,10 @@ def run_review(args: argparse.Namespace) -> None:
         sys.exit(f"Reprise impossible : {e}")
 
     out_dir = ticket_dir(args.ticket, args.out, args.variant, args.run)
-    if decision is None:
+    if state["decision"] is None:  # still waiting: nothing was decided, or the Problèmes annexes were just treated
         print_ticket(state)
-        print_choices(args, args.ticket, out_dir)
-    elif decision.action == "reject":
+        print_choices(args, state, out_dir)
+    elif state["decision"].action == "reject":
         print(f"Brouillon rejeté, rien à envoyer : {out_dir / 'decision.json'}")
     else:
         print(f"Réponse finale : {out_dir / 'draft.md'}")

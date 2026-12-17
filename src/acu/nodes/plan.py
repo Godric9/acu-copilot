@@ -78,7 +78,8 @@ def make_plan_node(client: ModelClient, journal: Journal):
 
     def plan(state: TicketState) -> dict:
         ticket, problems = state["ticket"], state["problems"]
-        numbers = [i for i, p in enumerate(problems, start=1) if p.needs_diagnostic()]
+        # A Problem already has its Diagnostic when the Assistant asks to treat a Problème annexe.
+        numbers = [i for i, p in enumerate(problems, start=1) if p.needs_diagnostic() and not state["diagnostics"][i - 1]]
         # A coding style failure leaves nothing to choose: its steps are added by the code.
         style = [n for n in numbers if ticket.code_files and is_style_test(problems[n - 1].failed_test, ticket.trace)]
         numbers = [n for n in numbers if n not in style]

@@ -2,6 +2,7 @@ import json
 
 from langgraph.graph import END, START, StateGraph
 
+from acu.history import original_id
 from acu.journal import Journal
 from acu.model import ModelClient
 from acu.netiquette import check, rejection_message
@@ -25,6 +26,12 @@ def make_read_node(journal: Journal):
         files = ", ".join(f"{name} ({len(code.splitlines())} lignes)" for name, code in ticket.code_files.items())
         trace = "une trace" if ticket.trace else "pas de trace"
         journal.event("read", "ok", summary=f"{files or 'aucun fichier .c'} ; {trace}")
+        if original := original_id(ticket.id):
+            if history := state["history"]:
+                summary = f"Réouverture de {original} : {len(history.problems)} problème(s) et {len(history.replies)} réponse(s) résumés"
+                journal.event("read", "ok", summary=summary)
+            else:
+                journal.event("read", "partial", summary=f"Réouverture de {original} : aucune réponse validée, traitée comme un nouveau Ticket")
         return {}
 
     return read
@@ -65,9 +72,16 @@ def after_classify(state: TicketState) -> str:
     return "diagnose" if any(p.needs_diagnostic() for p in state["problems"]) else "draft"
 
 
+def after_validate(state: TicketState) -> str:
+    """Write the final Decision, or treat the Problèmes annexes first when the Assistant asks for it."""
+    return "write" if state["decision"] else after_classify(state)
+
+
 def missing_parts(state: TicketState) -> list[str]:
     """Name what the Agent could not do, so the Assistant knows where to take over. Empty for a complete result."""
     missing = []
+    if original_id(state["ticket"].id) and state["history"] is None:
+        missing.append("historique du Ticket d'origine")
     if state["review"] is None:
         missing.append("revue de la nétiquette")
     if state["problems"] == [FALLBACK_PROBLEM]:
@@ -154,6 +168,8 @@ def build_graph(
     With planner, the model chooses the steps between classify and draft: plan, then execute once per step.
     The Netiquette, the critique and the validation are not in the plan: the model cannot skip them.
 
+    In a Réouverture, validate can send the Problèmes annexes back to the step after classify.
+
     validate pauses the graph until the Assistant decides. The pause needs a checkpointer, auto_approve does not.
     """
     graph = StateGraph(TicketState)
@@ -172,6 +188,7 @@ def build_graph(
     graph.add_conditional_edges("netiquette", after_netiquette, ["reject", "netiquette_review"])
     graph.add_edge("reject", END)
     graph.add_edge("netiquette_review", "classify")
+    before_diagnose = "plan" if planner else "investigate" if tools else "diagnose"
     if planner:
         graph.add_node("plan", make_plan_node(client, journal))
         graph.add_node("execute", make_execute_node(client, tools, journal))
@@ -180,9 +197,7 @@ def build_graph(
         graph.add_conditional_edges("execute", after_plan, ["execute", "draft"])
     else:
         graph.add_node("diagnose", make_diagnose_node(client, journal))
-        before_diagnose = "diagnose"
         if tools:
-            before_diagnose = "investigate"
             graph.add_node("investigate", make_investigate_node(client, tools, journal))
             graph.add_edge("investigate", "diagnose")
         graph.add_conditional_edges("classify", after_classify, {"diagnose": before_diagnose, "draft": "draft"})
@@ -194,6 +209,6 @@ def build_graph(
     else:
         graph.add_edge("draft", "prepare")
     graph.add_edge("prepare", "validate")
-    graph.add_edge("validate", "write")
+    graph.add_conditional_edges("validate", after_validate, {"write": "write", "diagnose": before_diagnose, "draft": "draft"})
     graph.add_edge("write", END)
     return graph.compile(checkpointer=checkpointer)

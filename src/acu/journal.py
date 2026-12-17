@@ -21,6 +21,7 @@ STEPS = {
     "validate": "Validation par l'Assistant",
     "write": "Écriture finale",
 }
+RARE_STEPS = {"reject": "Rejet nétiquette", "side": "Problème annexe, choix de l'Assistant"}  # shown only when they happen
 STATES = {"ok": "faite", "retry": "nouvel essai", "partial": "faite, résultat partiel", "error": "échec"}
 
 
@@ -36,6 +37,8 @@ def render_journal(ticket_id: str, events: list[dict]) -> str:
     if any(e["step"] == "reject" for e in events):  # the Rejet nétiquette ends the processing
         planned = ["read", "netiquette", "reject"]
     logged = [e["step"] for e in events]
+    if "side" in logged:
+        planned.insert(planned.index("classify") + 1, "side")
     last = max((planned.index(step) for step in logged), default=-1)
 
     # The steps of the plan (acu.nodes.plan.step_label), without those already done.
@@ -44,7 +47,7 @@ def render_journal(ticket_id: str, events: list[dict]) -> str:
 
     rows = []
     for i, step in enumerate(planned):
-        name = STEPS.get(step, "Rejet nétiquette")
+        name = STEPS.get(step) or RARE_STEPS[step]
         for e in (e for e in events if e["step"] == step):
             # A summary can quote the model: keep it on one line, inside its cell.
             summary = " ".join((e["summary"] or "").split()).replace("|", "\\|")
@@ -83,7 +86,7 @@ class Journal:
         Append one event to the Journal.
 
         Args:
-            step: The workflow step: a key of STEPS, or "reject".
+            step: The workflow step: a key of STEPS or RARE_STEPS.
             status: "ok", "retry" (a failed model call, tried again), "partial" or "error".
             call_id: The model call behind this step, the same id as in costs.csv.
             summary: One sentence on what went in and what came out.
@@ -92,7 +95,7 @@ class Journal:
         if status not in get_args(EventStatus):
             raise ValueError(f"Unknown event status: {status!r}")
         # A step missing from STEPS has no place in the Markdown render: fail here, where the new node is tested.
-        if step not in STEPS and step != "reject":
+        if step not in STEPS and step not in RARE_STEPS:
             raise ValueError(f"Unknown step: {step!r}")
 
         record = {

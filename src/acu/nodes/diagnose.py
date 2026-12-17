@@ -1,3 +1,4 @@
+from acu.history import earlier_answer
 from acu.journal import Journal
 from acu.model import ModelClient
 from acu.prompts import load_prompt
@@ -66,6 +67,9 @@ def make_diagnoser(client: ModelClient, journal: Journal):
         if runs := useful_runs(state["tool_runs"], number):
             system += load_prompt("diagnose_tools")
             question += f"\n\n{execution_blocks(runs)}"
+        if earlier := earlier_answer(state["history"], problem):
+            system += load_prompt("diagnose_reopened")
+            question += earlier
         messages = [{"role": "system", "content": system}, {"role": "user", "content": question}]
         result = client.call(messages, Diagnostic, ticket.id, "diagnose", think=True)
 
@@ -87,7 +91,9 @@ def make_diagnose_node(client: ModelClient, journal: Journal):
     def diagnose(state: TicketState) -> dict:
         return {
             "diagnostics": [
-                diagnose_problem(state, i) if p.needs_diagnostic() else None for i, p in enumerate(state["problems"], start=1)
+                # Already done when the Assistant asks to treat a Problème annexe.
+                done or (diagnose_problem(state, i) if p.needs_diagnostic() else None)
+                for i, (p, done) in enumerate(zip(state["problems"], state["diagnostics"]), start=1)
             ]
         }
 

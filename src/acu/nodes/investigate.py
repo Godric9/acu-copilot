@@ -103,9 +103,9 @@ def make_investigate_node(client: ModelClient, tools: ToolClient, journal: Journ
 
     def investigate(state: TicketState) -> dict:
         ticket = state["ticket"]
-        runs = []
+        runs = list(state["tool_runs"])  # not empty when the Assistant asks to treat a Problème annexe
         for number, problem in enumerate(state["problems"], start=1):
-            if not problem.needs_diagnostic() or not ticket.code_files:
+            if not problem.needs_diagnostic() or state["diagnostics"][number - 1] or not ticket.code_files:
                 continue
             try:
                 if is_style_test(problem.failed_test, ticket.trace):  # the behaviour of the code is not in question
