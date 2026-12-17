@@ -137,7 +137,7 @@ Dans une annotation, `"side": true` marque un problème annexe : il est réussi 
 
 ## Page web
 
-La page fait la même chose que `process` et `review`, pour un ticket à la fois : elle montre le mail, le code avec le diagnostic écrit sous la ligne fautive, la trace en tableau, le journal en direct, puis le brouillon à valider, modifier ou rejeter. L'onglet « Résultats » affiche les figures d'une campagne.
+La page fait la même chose que `process` et `review`, pour un ticket à la fois : elle montre le mail, le code avec le diagnostic écrit sous la ligne fautive, la trace en tableau, le journal en direct, puis le brouillon à valider, modifier ou rejeter. La liste de gauche dit où en est chaque ticket. L'onglet « Résultats » montre quels tickets chaque variante réussit, et les figures d'une campagne.
 
 ```bash
 docker compose --profile web up --build web       # avec Docker

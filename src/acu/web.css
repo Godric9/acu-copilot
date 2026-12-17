@@ -20,8 +20,8 @@
 .acu-brand { font-size: 17px; font-weight: 600; line-height: 24px; margin: 0; }
 .acu-subject { font-size: 28px; font-weight: 500; line-height: 36px; margin: 0; padding: 0; overflow-wrap: anywhere; }
 .acu-meta { color: var(--muted); font-size: 14px; line-height: 20px; margin: 4px 0 0; overflow-wrap: anywhere; }
-.acu-head { margin-bottom: 16px; }
-.acu-part { color: var(--soft); font-size: 15px; font-weight: 500; line-height: 20px; margin: 0; padding: 0; }
+.acu-part { color: var(--soft); font-size: 15px; font-weight: 500; line-height: 20px; margin: 0; padding: 12px 0 0; }
+.acu-sheet .acu-part { padding: 0; }
 .acu-text { font-size: 15px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .acu-sheet { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
 
@@ -54,6 +54,7 @@
 
 .acu-steps { display: grid; grid-template-columns: 18px auto 1fr auto; gap: 8px 12px; font-size: 14px; line-height: 20px; }
 .acu-steps .what { color: var(--muted); overflow-wrap: anywhere; }
+.acu-steps .ahead { color: var(--muted); }
 .acu-steps .time { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 
 .acu-tests { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
@@ -66,6 +67,41 @@ dl.acu-figures.acu-figures { display: flex; flex-wrap: wrap; gap: 24px 64px; mar
 .acu-figures dt { margin: 0; padding: 0; color: var(--soft); font-size: 14px; line-height: 20px; }
 .acu-figures dd { margin: 4px 0 0; padding: 0; font-size: 32px; font-weight: 500; line-height: 36px; font-variant-numeric: tabular-nums; }
 .acu-figures small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; line-height: 20px; margin-top: 4px; }
+
+/* The list of Tickets: the rows of st.radio, without the circles. The state sits at the top right. */
+.stSidebar .stRadio, .stSidebar .stRadio [role="radiogroup"] { width: 100%; gap: 4px; }
+.stSidebar .stRadio [role="radiogroup"] > div { position: relative; width: 100%; }
+.stSidebar [data-testid="stRadioOption"] { box-sizing: border-box; width: 100%; margin: 0; padding: 8px 12px; border: 1px solid transparent;
+  border-radius: 8px; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+.stSidebar [data-testid="stRadioOption"]:hover { background: #ebebec; }
+.stSidebar [data-testid="stRadioOption"]:has(input:checked) { background: #fff; border-color: var(--line); }
+.stSidebar [data-testid="stRadioOption"]:has(input:focus-visible) { outline: 2px solid #1f4aa8; outline-offset: 1px; }
+.stSidebar [data-testid="stRadioOption"] > div { width: 100%; min-width: 0; }
+.stSidebar [data-testid="stRadioOption"] > div > div:first-child { display: none; }
+.stSidebar [data-testid="stRadioOption"] > div > div:last-child { width: 100%; min-width: 0; padding: 0; }
+.stSidebar [data-testid="stRadioOption"] p { font-size: 14px; line-height: 20px; font-weight: 500; }
+.stSidebar [data-testid="stRadioOption"] p span { display: block; color: var(--soft) !important; font-weight: 400; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.stSidebar [data-testid="stRadioCaption"] { position: absolute; top: 9px; right: 13px; margin: 0; padding: 0; pointer-events: none; }
+.stSidebar [data-testid="stRadioCaption"] p { color: var(--soft); font-size: 13px; line-height: 20px; }
+
+/* A long file scrolls, the Draft stays in view. */
+@media (min-width: 641px) {
+  .stColumn:has(.acu-agent) { position: sticky; top: 72px; align-self: flex-start; }
+}
+
+/* Marks of a campaign: one ink, darker when more runs succeed. Red only for zero. */
+.acu-scroll { overflow-x: auto; margin-top: 16px; }
+.acu-marks { border-collapse: separate; border-spacing: 2px; width: 100%; font-size: 13px; line-height: 24px; font-variant-numeric: tabular-nums; }
+.acu-marks th, .acu-marks td { border: 0; padding: 0; text-align: center; min-width: 22px; }
+.acu-marks th { color: var(--soft); font-weight: 400; }
+.acu-marks th[scope="row"] { text-align: left; padding-right: 12px; white-space: nowrap; font-size: 14px; }
+.acu-marks th span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; line-height: 20px; }
+.acu-marks td { border-radius: 4px; height: 32px; }
+.acu-marks .m3 { background: #1f4aa8; color: #fff; }
+.acu-marks .m2 { background: #8ba4dc; color: var(--ink); }
+.acu-marks .m1 { background: #d3ddf4; color: var(--ink); }
+.acu-marks .m0 { background: #fcefef; color: var(--red); font-weight: 600; }
 
 @media (max-width: 640px) {
   .stMainBlockContainer { padding: 56px 16px 48px; }

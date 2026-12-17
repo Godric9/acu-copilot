@@ -31,8 +31,8 @@ def open_page(tmp_path, monkeypatch):
         app = AppTest.from_string("from acu.web import page\npage()", default_timeout=20).run()
         app.sidebar.selectbox[0].select(folder).run()
         path = next(p for p in (web.DATA / folder).glob("*.eml") if p.stem == name)
-        app.sidebar.selectbox[1].select(path).run()
-        return app.sidebar.selectbox[2].select(variant).run()
+        app.sidebar.radio[0].set_value(path).run()
+        return app.selectbox(key="agent").select(variant).run()
 
     return open_it
 
@@ -58,7 +58,9 @@ def test_process_then_validate(tmp_path, open_page):
     app = press(open_page("exemples", "T-001", *FIRST), "Traiter le Ticket")
     assert app.text_area[0].value == DRAFT["message"]
     assert "my_strrev.c, ligne 18" in html(app)
+    assert app.sidebar.radio[0].proto.captions[0] == "à valider"
     press(app, "Valider la réponse")
+    assert app.sidebar.radio[0].proto.captions[0] == "traité"
     assert (folder(tmp_path, "T-001") / "draft.md").read_text().strip() == DRAFT["message"]
     assert any("validée" in s.value for s in app.success)
 
@@ -99,7 +101,7 @@ def test_critique_is_the_default_agent(tmp_path, open_page, monkeypatch):
     monkeypatch.setattr("acu.process.ToolClient", lambda: ToolClient(FakeSandbox(COMPILED).server))
     answers = [*START, json.dumps(DRAFT), verdict(reason="La réponse pose une question.")]
     app = open_page("exemples", "T-001", *answers, variant="critique", server=ToolServer)
-    assert AppTest.from_string("from acu.web import page\npage()").run().sidebar.selectbox[2].value == "critique"
+    assert AppTest.from_string("from acu.web import page\npage()").run().selectbox(key="agent").value == "critique"
     press(app, "Traiter le Ticket")
     assert "Critique : accepté. La réponse" in html(app)
     press(app, "Valider la réponse")
@@ -155,9 +157,31 @@ def test_trace_table():
     assert web.tests_html("<cassé") == ""
 
 
+def test_steps_ahead():
+    def ahead(variant, *steps):
+        return web.steps_ahead([{"step": step} for step in steps], variant)
+
+    assert ahead("base", "read", "netiquette", "classify") == [
+        "Diagnostic", "Rédaction du Brouillon", "Préparation de la validation", "Validation par l'Assistant",
+    ]  # fmt: skip
+    assert "Critique du Brouillon" in ahead("critique", "draft") and ahead("critique", "critique", "draft")[0] == "Préparation de la validation"
+    assert ahead("base", "read", "prepare", "validate", "side")[0] == "Diagnostic"
+    assert "à faire" in web.steps_html([], ahead("base"))
+    assert set(web.UNUSED) == set(web.CONFIGURATIONS)
+
+
+def test_marks_count_the_successful_runs():
+    rows = [{"variant": v, "ticket_id": t, "success": str(ok)} for v, t, ok in (
+        ("base", "T-1", True), ("base", "T-1", True), ("base", "T-2", False), ("base", "T-2", True), ("<b>", "T-2", False))]  # fmt: skip
+    text = web.marks_html(rows)
+    assert text.index("T-2") < text.index("T-1")  # the hardest first
+    assert 'class="m3" title="T-1, base : 2 sur 2">2<' in text and 'class="m0" title="T-2, &lt;b&gt; : 0 sur 1">0<' in text
+    assert 'title="T-1, &lt;b&gt; : 0 sur 0"><' in text and "<b>" not in text
+
+
 def test_results_compare_with_the_first_variant():
     def metrics(success):
-        values = {"success_rate": success, "tokens_per_ticket": 5000, "compute_s_per_ticket": 100}
+        values = {"success_rate": success, "location_rate": 0.7, "tokens_per_ticket": 5000, "compute_s_per_ticket": 100}
         return {"tickets": 37, "runs": 3, **{k: {"mean": v, "std": 0} for k, v in values.items()}}
 
     text = web.results_html({"base": metrics(0.676), "base-tri": metrics(0.919), "x": metrics(0.5)})

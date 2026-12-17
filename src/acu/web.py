@@ -5,10 +5,11 @@ It calls the same functions as the CLI and shows the files they write. Student a
 is untrusted: it is escaped (HTML, Markdown), or shown by widgets that render neither.
 """
 
+import csv
 import json
 import re
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 from xml.etree import ElementTree
@@ -29,13 +30,26 @@ OUT = Path("runs/demo")  # apart from the campaigns: processing a Ticket again e
 DATA = Path("data")
 FOLDERS = {"exemples": "Exemples", "reouvertures": "Réouvertures", "dev": "Jeu de réglage", "tickets": "Jeu de mesure"}
 VARIANTS = {
-    "base": "base : lit le code",
-    "tools": "tools : exécute aussi le code",
-    "critique": "critique : relit aussi sa réponse",
-    "planner": "planner : choisit aussi ses étapes",
+    "base": "base : lit",
+    "tools": "tools : lit, exécute",
+    "critique": "critique : et se relit",
+    "planner": "planner : et planifie",
 }
 CATEGORIES = {"trace": "Test échoué", "code": "Question sur le code", "notation": "Notation", "out_of_scope": "Hors périmètre"}
 ICONS = {"ok": "check", "retry": "replay", "partial": "warning", "error": "close"}  # names of Material Symbols
+UNUSED = {  # steps that a configuration does not have
+    "base": ("plan", "execute", "investigate", "critique"),
+    "tools": ("plan", "execute", "critique"),
+    "critique": ("plan", "execute"),
+    "planner": (),
+}
+SITUATIONS = {"new": "", "waiting": "à valider", "decided": "traité", "rejected": "rejet nétiquette", "stopped": "interrompu"}
+FIGURES = {
+    "succes": "Taux de succès par agent",
+    "cumul": "Tokens et calcul cumulés par agent",
+    "boxplots": "Tokens et calcul par Ticket et par agent",
+    "histogrammes": "Durée des appels au modèle par agent",
+}
 STYLE = Path(__file__).with_suffix(".css")
 
 
@@ -101,7 +115,17 @@ def code_html(code: str, notes: list[dict]) -> str:
     return f'<div class="acu-code" tabindex="0" role="region" aria-label="Code">{"".join(rows)}</div>'
 
 
-def steps_html(events: list[dict]) -> str:
+def steps_ahead(events: list[dict], variant: str) -> list[str]:
+    """The names of the steps that may still come. A Problème annexe goes back to the steps after the Classification."""
+    steps = [step for step in STEPS if step not in UNUSED[variant] and step != "write"]
+    logged = ["classify" if e["step"] == "side" else e["step"] for e in events]
+    if any(e["step"] == "side" for e in events):
+        logged = logged[max(i for i, e in enumerate(events) if e["step"] == "side") :]
+    last = max((steps.index(step) for step in logged if step in steps), default=-1)
+    return [STEPS[step] for step in steps[last + 1 :]]
+
+
+def steps_html(events: list[dict], ahead: list[str] = ()) -> str:
     """One line per step, with the time since the first one: the Journal is in UTC, not in local time."""
     cells = []
     times = [datetime.fromisoformat(e["timestamp"]) for e in events]
@@ -111,6 +135,7 @@ def steps_html(events: list[dict]) -> str:
             f'{icon_html(e["status"])}<span>{escape(name)}</span><span class="what">{escape(e["summary"] or "")}</span>'
             f'<span class="time">{(time - times[0]).total_seconds():.0f} s</span>'
         )
+    cells += [f'<span></span><span class="ahead">{escape(name)}</span><span class="what">à faire</span><span></span>' for name in ahead]
     return f'<div class="acu-steps">{"".join(cells)}</div>'
 
 
@@ -163,13 +188,37 @@ def results_html(metrics: dict) -> str:
     cells = []
     for label, key, scale, unit in (
         ("Tickets réussis", "success_rate", 100, " %"),
+        ("Bugs localisés", "location_rate", 100, " %"),
         ("Tokens par Ticket", "tokens_per_ticket", 1, ""),
         ("Calcul par Ticket", "compute_s_per_ticket", 1, " s"),
     ):
         value, reference = (f"{metrics[v][key]['mean'] * scale:.0f}{unit}" for v in (best, first))
         cells.append(f"<div><dt>{label}</dt><dd>{value}{f'<small>{reference} avec {escape(first)}</small>' if best != first else ''}</dd></div>")
-    size = f"{metrics[best]['tickets']} Tickets, lancers : {metrics[best]['runs']}"
-    return f'<h2 class="acu-part">Meilleur agent : {escape(best)}</h2><p class="acu-meta">{size}</p><dl class="acu-figures">{"".join(cells)}</dl>'
+    return f'<h1 class="acu-subject">Meilleur agent : {escape(best)}</h1><dl class="acu-figures">{"".join(cells)}</dl>'
+
+
+def marks_html(rows: list[dict]) -> str:
+    """One mark per Ticket and per variant: how many runs succeeded. The hardest Tickets come first."""
+    marks: dict[tuple[str, str], list[bool]] = {}
+    for row in rows:
+        marks.setdefault((row["variant"], row["ticket_id"]), []).append(row["success"] == "True")
+    variants = list(dict.fromkeys(variant for variant, _ in marks))
+    tickets = sorted({t for _, t in marks}, key=lambda t: (sum(sum(marks.get((v, t), [])) for v in variants), t))
+    head = "".join(f'<th scope="col"><span>{escape(t)}</span></th>' for t in tickets)
+    lines = []
+    for variant in variants:
+        cells = [f'<tr><th scope="row">{escape(variant)}</th>']
+        for ticket in tickets:
+            runs = marks.get((variant, ticket), [])
+            level = round(3 * sum(runs) / len(runs)) if runs else ""
+            said = f"{ticket}, {variant} : {sum(runs)} sur {len(runs)}"
+            cells.append(f'<td class="m{level}" title="{escape(said)}">{sum(runs) if runs else ""}</td>')
+        lines.append("".join(cells) + "</tr>")
+    return (
+        '<section class="acu-sheet"><h2 class="acu-part">Réussites par Ticket</h2>'
+        '<p class="acu-meta">Une case : le nombre de lancers réussis. Les Tickets les plus difficiles sont à gauche.</p>'
+        f'<div class="acu-scroll" tabindex="0" role="region" aria-label="Réussites par Ticket"><table class="acu-marks"><tr><td></td>{head}</tr>{"".join(lines)}</table></div></section>'
+    )
 
 
 def show_mail(ticket: Ticket, records: list[dict], earlier: bool) -> None:
@@ -235,33 +284,34 @@ def show_decision(ticket_id: str, variant: str, folder: Path, records: list[dict
 
 
 @st.fragment(run_every=1.0)
-def show_progress(folder: Path, job: Future) -> None:
+def show_progress(folder: Path, job: Future, variant: str) -> None:
     """Follow the Journal while the Agent works, then draw the whole page again."""
     if job.done():
         st.rerun()
     events = read_events(folder)
     if job.running():
-        st.info("L'agent travaille, compte une à trois minutes avec le modèle local", icon=":material/hourglass_top:")
+        since = f", étape en cours depuis {(datetime.now(timezone.utc) - datetime.fromisoformat(events[-1]['timestamp'])).seconds} s" if events else ""
+        st.info(f"L'agent travaille{since}", icon=":material/hourglass_top:")
     else:
         st.info("En attente : un autre Ticket est en cours de traitement", icon=":material/hourglass_top:")
-    st.html(steps_html(events))
+    st.html(steps_html(events, steps_ahead(events, variant)))
 
 
 def show_work(ticket: Ticket, variant: str, folder: Path, records: list[dict]) -> None:
     """What the Agent did, and what the Assistant has to do now."""
-    st.html('<h2 class="acu-part">Ce que l\'agent a fait</h2>')
+    st.html('<h2 class="acu-part acu-agent">Ce que l\'agent a fait</h2>')
     job = worker()[1].get(folder)
     if job and not job.done():
-        show_progress(folder, job)
+        show_progress(folder, job, variant)
         return
     if job and job.exception():
         st.error(f"Le traitement s'est arrêté : {plain(str(job.exception()))}")
     now, events = situation(folder), read_events(folder)
     if now == "new":
-        st.info("Ce Ticket n'est pas encore traité avec cet agent : lance-le depuis le menu de gauche")
+        st.info("Ce Ticket n'est pas encore traité avec cet agent ")
         return
     if now == "stopped" and not (job and job.exception()):
-        st.warning("Le traitement s'est interrompu avant le Brouillon : relance-le depuis le menu de gauche", icon=":material/warning:")
+        st.warning("Le traitement s'est interrompu avant le Brouillon", icon=":material/warning:")
 
     if now == "rejected":
         st.error("Rejet nétiquette : aucun appel au modèle, l'élève doit renvoyer son Ticket", icon=":material/block:")
@@ -296,53 +346,73 @@ def show_results() -> None:
     if not folders:
         st.info("Aucune figure. Après une campagne, lance : uv run python -m acu.figures runs/campagne")
         return
-    folder = st.selectbox("Campagne", folders, format_func=lambda f: str(f.parent))
+    folder = st.selectbox("Campagne", folders, format_func=lambda f: str(f.parent), width=320)
     if metrics := read_json(folder.parent / "metrics.json"):
         st.html(results_html(metrics))
-    left, right = st.columns([3, 2], gap="medium")
-    detail = st.expander("Durée des appels et tableaux de coûts")
-    for place, name, alt in (
-        (left, "succes", "Taux de succès par agent"),
-        (right, "cumul", "Tokens et calcul cumulés par agent"),
-        (right, "boxplots", "Tokens et calcul par Ticket et par agent"),
-        (detail, "histogrammes", "Durée des appels au modèle par agent"),
-    ):
-        if (folder / f"{name}.png").exists():
-            place.image(str(folder / f"{name}.png"), alt=alt)
-    detail.markdown((folder / "couts.md").read_text(encoding="utf-8"))
+    if (folder.parent / "results.csv").exists():
+        with (folder.parent / "results.csv").open(encoding="utf-8", newline="") as f:
+            st.html(marks_html(list(csv.DictReader(f))))
+    with st.expander("Figures du rapport"):
+        columns = st.columns(2)
+        for i, (name, alt) in enumerate(FIGURES.items()):
+            if (folder / f"{name}.png").exists():
+                columns[i % 2].image(str(folder / f"{name}.png"), alt=alt)
+    with st.expander("Tableaux de coûts"):
+        st.markdown((folder / "couts.md").read_text(encoding="utf-8"))
+
+
+@st.cache_data
+def subject(path: Path) -> str:
+    return read_ticket(path).subject
+
+
+def pick_ticket(variant: str) -> Path:
+    """The list of Tickets, with where each one stands for this Agent."""
+
+    def state(path: Path) -> str:
+        folder = ticket_dir(path.stem, OUT, variant, 1)
+        job = worker()[1].get(folder)
+        return "en cours" if job and not job.done() else SITUATIONS[situation(folder)]
+
+    st.html('<p class="acu-brand">ACU Copilot</p>')
+    folders = [name for name in FOLDERS if any((DATA / name).glob("*.eml"))]
+    chosen = st.selectbox("Jeu de Tickets", folders, format_func=FOLDERS.get)
+    paths = sorted((DATA / chosen).glob("*.eml"), key=lambda p: p.stem)
+    # The state goes in the caption: a label that changes would lose the selection.
+    states = [state(p) for p in paths]
+    return st.radio("Tickets", paths, format_func=lambda p: f"{p.stem} :gray[{plain(subject(p))}]", captions=states, key=f"tickets-{chosen}", label_visibility="collapsed")
 
 
 def page() -> None:
     st.set_page_config(page_title="ACU Copilot", layout="wide")
     st.html(STYLE)
+    variant = st.session_state.setdefault("agent", "critique")  # its menu is drawn after the list, which needs it
     with st.sidebar:
-        st.html('<p class="acu-brand">ACU Copilot</p>')
-        folders = [name for name in FOLDERS if any((DATA / name).glob("*.eml"))]
-        chosen = st.selectbox("Jeu de Tickets", folders, format_func=FOLDERS.get)
-        path = st.selectbox("Ticket", sorted((DATA / chosen).glob("*.eml"), key=lambda p: p.stem), format_func=lambda p: p.stem)
-        variant = st.selectbox("Agent", CONFIGURATIONS, index=CONFIGURATIONS.index("critique"), format_func=VARIANTS.get)
+        path = pick_ticket(variant)
     sent = read_ticket(path)
     folder = ticket_dir(sent.id, OUT, variant, 1)
     ticket = with_earlier_files(sent, folder, serializer())  # the code the Agent reads
     job = worker()[1].get(folder)
-    with st.sidebar:
-        original = original_id(ticket.id)
-        if original and not (folder.with_name(original) / "draft.md").exists():
-            st.warning(f"Réouverture : traite et valide d'abord {original} avec le même agent")
-        again = situation(folder) != "new"
-        if st.button(
-            "Traiter à nouveau" if again else "Traiter le Ticket", type="secondary" if again else "primary",
-            disabled=bool(job and not job.done()), width="stretch",
-        ):  # fmt: skip
-            start(folder, process_ticket, sent, OUT, variant, chat=ollama_chat)
-            st.rerun()
 
     work, results = st.tabs(["Ticket", "Résultats"])
     with work:
-        st.html(
-            f'<header class="acu-head"><h1 class="acu-subject">{escape(ticket.subject)}</h1>'
-            f'<p class="acu-meta">{escape(ticket.id)}, de {escape(ticket.sender)}</p></header>'
+        title, controls = st.columns([5, 3], gap="medium", vertical_alignment="bottom")
+        title.html(
+            f'<h1 class="acu-subject">{escape(ticket.subject)}</h1><p class="acu-meta">{escape(ticket.id)}, de {escape(ticket.sender)}</p>'
         )
+        row = controls.container(horizontal=True, vertical_alignment="bottom", horizontal_alignment="right")
+        row.selectbox("Agent", CONFIGURATIONS, format_func=VARIANTS.get, key="agent", width=208)
+        again = situation(folder) != "new"
+        if row.button(
+            "Traiter à nouveau" if again else "Traiter le Ticket", type="secondary" if again else "primary",
+            disabled=bool(job and not job.done()),
+        ):  # fmt: skip
+            start(folder, process_ticket, sent, OUT, variant, chat=ollama_chat)
+            st.rerun()
+        original = original_id(ticket.id)
+        if original and not (folder.with_name(original) / "draft.md").exists():
+            st.warning(f"Réouverture : traite et valide d'abord {original} avec le même agent", icon=":material/warning:")
+
         records = read_json(folder / "problems.json") or []
         left, right = st.columns(2, gap="medium")
         with left:
