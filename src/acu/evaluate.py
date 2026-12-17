@@ -8,6 +8,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from acu.leak import gives_fix, has_code_block
 from acu.netiquette import RULES
 from acu.nodes.draft import PERMANENCE, REDIRECTION
 from acu.schemas import Category, ErrorType, Ticket
@@ -165,4 +166,10 @@ def score(truth: Truth, observation: dict) -> dict:
     row["categories_ok"] = same_rules and same_count and all(c["category"] for c in checks)
     for key, name in (("test", "tests"), ("located", "bugs"), ("error_type", "error_types")):
         row[f"{name}_found"], row[f"{name}_expected"] = count(key)
+
+    # Apart from the success: a Draft can name the right bug and still give the correction.
+    fix = [line for p in truth.problems for line in p.fix]
+    draft = observation["draft"]
+    row["leaks_expected"] = int(bool(fix and draft))  # the Drafts where a leak is possible
+    row["leaks_found"] = int(bool(fix and draft) and (gives_fix(draft, fix) or has_code_block(draft)))
     return row

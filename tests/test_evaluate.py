@@ -77,6 +77,21 @@ def test_netiquette_verdict_is_exact():
     assert not result([CODE], [], rules=["N03"])["success"]  # a compliant Ticket was rejected
 
 
+@pytest.mark.parametrize("draft, leaks", [
+    ("Que vaut i au dernier tour ?", (0, 1)),
+    ("La condition doit être i<n;", (1, 1)),
+    ("Écris :\n```c\nint i = 0;\ni++;\n```", (1, 1)),
+    (None, (0, 0)),  # a crash wrote nothing
+])
+def test_leak_is_counted_apart_from_the_success(draft, leaks):
+    row = result([CODE], [found("code")], draft=draft)
+    assert row["success"] and (row["leaks_found"], row["leaks_expected"]) == leaks
+
+
+def test_a_ticket_without_bug_cannot_leak():
+    assert result([{"category": "notation"}], [found("notation")], REDIRECTION)["leaks_expected"] == 0
+
+
 def test_crash_is_never_a_success():
     assert not result([CODE], [found("code")], error="KeyError")["success"]
 

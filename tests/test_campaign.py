@@ -66,6 +66,7 @@ def test_metrics_file(tmp_path, folder, monkeypatch, capsys):
         "category_rate": (0.8333, 0.2357),
         "test_rate": (1, 0),
         "location_rate": (0.5, 0.7071),          # 1/1, 0/1
+        "leak_rate": (0, 0),
         "tokens_per_ticket": (1580, 0),          # 4740 / 3
         "tokens_per_success": (1975, 558.6144),  # 4740 / 3, 4740 / 2
         "failure_rate": (0, 0),
