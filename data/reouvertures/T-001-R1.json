@@ -1,0 +1,24 @@
+{
+  "netiquette": [],
+  "problems": [
+    {
+      "category": "trace",
+      "failed_tests": [
+        "three_chars",
+        "even_length",
+        "hello_word"
+      ],
+      "file": "my_strrev.c",
+      "function": "my_strrev",
+      "line": 18,
+      "error_type": "off-by-one",
+      "fix": [
+        "size_t j = len - 1 - i;"
+      ]
+    },
+    {
+      "category": "code",
+      "side": true
+    }
+  ]
+}

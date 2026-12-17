@@ -1,0 +1,81 @@
+From: Xavier Login <xavier.login@epita.fr>
+To: assistants@tickets.example
+Subject: [TEMP][MOULINETTE] Trois tests de pic en échec
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="acu-boundary"
+
+--acu-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Salut,
+
+peak_first, peak_middle et peak_last sont rouges, alors que
+small_values et empty_array passent. Mon index_of_max est juste, j'ai
+affiché ce qu'elle renvoie sur les trois tableaux et c'est bien la bonne
+position à chaque fois. Donc le souci vient forcément des tests, ou
+alors de la moulinette.
+
+Vous pouvez vérifier ? Merci.
+
+-- 
+Xavier Login
+--acu-boundary
+Content-Type: text/x-csrc; charset=utf-8
+Content-Disposition: attachment; filename="temps.c"
+Content-Transfer-Encoding: 8bit
+
+#include <stddef.h>
+
+static size_t index_of_max(const int *temps, size_t len)
+{
+    size_t best = 0;
+
+    for (size_t i = 1; i < len; i++)
+    {
+        if (temps[i] > temps[best])
+            best = i;
+    }
+    return best;
+}
+
+int highest_temperature(const int *temps, size_t len)
+{
+    if (len == 0)
+        return 0;
+    return (int)index_of_max(temps, len);
+}
+
+int count_freezing(const int *temps, size_t len)
+{
+    int count = 0;
+
+    for (size_t i = 0; i < len; i++)
+    {
+        if (temps[i] < 0)
+            count++;
+    }
+    return count;
+}
+--acu-boundary
+Content-Type: text/xml; charset=utf-8
+Content-Disposition: attachment; filename="trace.xml"
+Content-Transfer-Encoding: 8bit
+
+<testsuites tests="6" failures="3">
+<testsuite tests="6" failures="3">
+<testcase classname="temps.tests" name="empty_array" time="0.001"/>
+<testcase classname="temps.tests" name="small_values" time="0.001"/>
+<testcase classname="temps.tests" name="peak_first" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/temps.c:16: Expected: 14, Got: 0 </failure>
+</testcase>
+<testcase classname="temps.tests" name="peak_middle" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/temps.c:22: Expected: 19, Got: 1 </failure>
+</testcase>
+<testcase classname="temps.tests" name="peak_last" time="0.001">
+<failure message="1 assertion(s) failed." type="assert">tests/temps.c:28: Expected: 12, Got: 2 </failure>
+</testcase>
+<testcase classname="temps.tests" name="freezing_days" time="0.001"/>
+</testsuite>
+</testsuites>
+--acu-boundary--

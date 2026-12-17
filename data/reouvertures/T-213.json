@@ -1,0 +1,20 @@
+{
+  "netiquette": [],
+  "problems": [
+    {
+      "category": "trace",
+      "failed_tests": [
+        "peak_first",
+        "peak_middle",
+        "peak_last"
+      ],
+      "file": "temps.c",
+      "function": "highest_temperature",
+      "line": 19,
+      "error_type": "wrong-return-value",
+      "fix": [
+        "return temps[index_of_max(temps, len)];"
+      ]
+    }
+  ]
+}

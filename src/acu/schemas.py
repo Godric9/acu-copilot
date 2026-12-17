@@ -1,6 +1,7 @@
 from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 ErrorType = Literal[
     "off-by-one",
@@ -106,6 +107,10 @@ class Problem(BaseModel):
         "(clang-format), not its behaviour. false for everything else.",
     )
 
+    def is_waiting(self) -> bool:
+        """Only a Problème annexe waits for a choice of the Assistant."""
+        return False
+
     def needs_diagnostic(self) -> bool:
         """A code or trace problem is debugged, except a format failure: running the formatter is enough."""
         return self.category in ("code", "trace") and not self.format_only
@@ -119,6 +124,41 @@ class Classification(BaseModel):
         min_length=1,
         max_length=5,  # each problem can cost one thinking call: a mail must not set the budget
         description="Every distinct problem of the Ticket, in the order the student raises them, at most 5. "
+        "Two questions about the same failure are one problem.",
+    )
+
+
+class ReopenedProblem(Problem):
+    """One Problem of a Réouverture, linked to the history of the Ticket."""
+
+    origin: int | None = Field(
+        ...,
+        description="Number of the problem of <history> that the student still talks about, "
+        "or null for a new difficulty without link to the history.",
+    )
+    treat: SkipJsonSchema[bool] = False  # the Assistant asked to treat this Problème annexe now; the model never sees it
+
+    @property
+    def is_side(self) -> bool:
+        """A Problème annexe: a new Problem, without link to the original ones."""
+        return self.origin is None
+
+    def is_waiting(self) -> bool:
+        """A bug that belongs in another Ticket, unless the Assistant decides to treat it here."""
+        return self.is_side and not self.treat and self.category in ("code", "trace")
+
+    def needs_diagnostic(self) -> bool:
+        return super().needs_diagnostic() and not self.is_waiting()
+
+
+class ReopenedClassification(BaseModel):
+    """The new mail of a reopened Ticket, split into its problems."""
+
+    problems: list[ReopenedProblem] = Field(
+        ...,
+        min_length=1,
+        max_length=5,
+        description="Every distinct problem of the new mail, in the order the student raises them, at most 5. "
         "Two questions about the same failure are one problem.",
     )
 
@@ -258,7 +298,8 @@ class Critique(BaseModel):
 class Decision(BaseModel):
     """What the Assistant decides about a Draft. Written by a human (or --auto-approve), never by the model."""
 
-    action: Literal["approve", "edit", "reject"]
+    # treat_side is not final: the Problèmes annexes are treated, then the Ticket waits again.
+    action: Literal["approve", "edit", "reject", "treat_side"]
     message: str | None = None  # the reply that replaces the Draft, for edit only
     comment: str | None = None
 

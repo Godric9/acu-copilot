@@ -1,0 +1,15 @@
+{
+  "netiquette": [],
+  "problems": [
+    {
+      "category": "code",
+      "file": "table.c",
+      "function": "find_entry",
+      "line": 30,
+      "error_type": "wrong-condition",
+      "fix": [
+        "if (strcmp(e->key, key) == 0)"
+      ]
+    }
+  ]
+}

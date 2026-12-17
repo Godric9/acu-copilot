@@ -1,0 +1,105 @@
+From: Xavier Login <xavier.login@epita.fr>
+To: assistants@tickets.example
+Subject: [HASH][CODE] Clés confondues dans ma table de hachage
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="acu-boundary"
+
+--acu-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonsoir,
+
+Ma table de hachage confond parfois deux clés. Si je fais
+table_put(&t, "ab", 1) puis table_put(&t, "abd", 2), un
+table_get sur "ab" me rend 2 et pas 1, alors que "abd" a bien 2.
+
+Les deux clés tombent dans la même case (4 cases, hash = somme des
+caractères), mais d'autres clés qui partagent leur case ne posent pas
+de souci. J'ai passé BUCKETS à 64 pour voir et là tout est correct,
+donc je me demande si mon hash ou ma façon d'insérer en tête de liste
+ne serait pas en cause.
+
+Un indice sur où chercher serait super.
+
+Merci,
+
+-- 
+Xavier Login
+--acu-boundary
+Content-Type: text/x-csrc; charset=utf-8
+Content-Disposition: attachment; filename="table.c"
+Content-Transfer-Encoding: 8bit
+
+#include <stdlib.h>
+#include <string.h>
+
+#define BUCKETS 4
+
+struct entry
+{
+    char key[16];
+    int value;
+    struct entry *next;
+};
+
+struct table
+{
+    struct entry *buckets[BUCKETS];
+};
+
+static size_t hash(const char *key)
+{
+    size_t sum = 0;
+    while (*key)
+        sum += (unsigned char)*key++;
+    return sum % BUCKETS;
+}
+
+static struct entry *find_entry(const struct table *t, const char *key)
+{
+    for (struct entry *e = t->buckets[hash(key)]; e; e = e->next)
+    {
+        if (strncmp(e->key, key, strlen(e->key)) == 0)
+            return e;
+    }
+    return NULL;
+}
+
+int table_put(struct table *t, const char *key, int value)
+{
+    struct entry *e = find_entry(t, key);
+    if (!e)
+    {
+        e = calloc(1, sizeof(struct entry));
+        if (!e)
+            return -1;
+        strncpy(e->key, key, sizeof(e->key) - 1);
+        e->next = t->buckets[hash(key)];
+        t->buckets[hash(key)] = e;
+    }
+    e->value = value;
+    return 0;
+}
+
+int table_get(const struct table *t, const char *key, int *value)
+{
+    struct entry *e = find_entry(t, key);
+    if (e)
+        *value = e->value;
+    return e != NULL;
+}
+
+void table_clear(struct table *t)
+{
+    for (size_t i = 0; i < BUCKETS; i++)
+    {
+        while (t->buckets[i])
+        {
+            struct entry *next = t->buckets[i]->next;
+            free(t->buckets[i]);
+            t->buckets[i] = next;
+        }
+    }
+}
+--acu-boundary--

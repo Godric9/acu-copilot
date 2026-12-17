@@ -28,6 +28,7 @@ class ExpectedProblem(BaseModel):
     model_config = ConfigDict(extra="forbid")  # annotations are written by hand: refuse a misspelled key
 
     category: Category
+    side: bool = False  # in a Réouverture: a Problème annexe, only to be noticed
     failed_tests: list[str] = []  # any of them is a right answer
     file: str | None = None
     function: str | None = None
@@ -40,6 +41,10 @@ class ExpectedProblem(BaseModel):
         location = [self.file, self.function, self.line, self.error_type, self.fix]
         if any(location) and not all(location):
             raise ValueError("file, function, line, error_type and fix go together")
+        if self.side:
+            if any(location) or self.failed_tests:
+                raise ValueError("a side problem is not debugged: no test and no location")
+            return self
         if self.category == "code" and not self.file:
             raise ValueError("a code problem needs the location of its bug")
         if self.category == "trace" and not self.failed_tests:
@@ -110,6 +115,7 @@ def check_problem(expected: ExpectedProblem, found: dict | None, draft: str) -> 
     checked apart: naming the right test does not prove that the bug was found.
     """
     found = found or {}
+    side = "origin" in found and found["origin"] is None
     diagnostic = found.get("diagnostic") or {}
     category = found.get("category") == expected.category
     test = found.get("failed_test") in expected.failed_tests if expected.category == "trace" else None
@@ -128,7 +134,9 @@ def check_problem(expected: ExpectedProblem, found: dict | None, draft: str) -> 
         "notation": REDIRECTION in draft,
         "out_of_scope": PERMANENCE in draft,
     }[expected.category]
-    return {"success": category and proof, "category": category, "located": located, "test": test, "error_type": error_type}
+    if expected.side:
+        proof = True  # noticing it is the whole task
+    return {"success": category and proof and side == expected.side, "category": category, "located": located, "test": test, "error_type": error_type}
 
 
 def match_problems(expected: list[ExpectedProblem], found: list[dict], draft: str) -> list[dict[str, bool | None]]:

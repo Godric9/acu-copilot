@@ -1,0 +1,23 @@
+From: Xavier Login <xavier.login@epita.fr>
+To: assistants@tickets.example
+Subject: Re: [HASH][CODE] Clés confondues dans ma table de hachage
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="acu-boundary"
+
+--acu-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonsoir,
+
+Merci pour la réponse, mais je suis toujours bloqué. J'ai relu
+find_entry plusieurs fois et pour moi elle compare bien les deux clés.
+"ab" et "abd" sont toujours confondues.
+
+Pouvez-vous m'expliquer autrement ?
+
+Merci,
+
+-- 
+Xavier Login
+--acu-boundary--
