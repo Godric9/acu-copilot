@@ -135,16 +135,21 @@ docker compose run --rm app campaign data/reouvertures --runs 1 --out runs/reouv
 
 Dans une annotation, `"side": true` marque un problème annexe : il est réussi quand il est signalé comme tel.
 
-## Page web
-
-La page fait la même chose que `process` et `review`, pour un ticket à la fois : elle montre le mail, le code avec le diagnostic écrit sous la ligne fautive, la trace en tableau, le journal en direct, puis le brouillon à valider, modifier ou rejeter. La liste de gauche dit où en est chaque ticket. L'onglet « Résultats » montre quels tickets chaque variante réussit, et les figures d'une campagne.
+## Site de démonstration
 
 ```bash
 docker compose --profile web up --build web       # avec Docker
-uv run --group web streamlit run demo.py          # sans Docker, variante base seulement
+uv run acu site                                   # sans Docker, variante base seulement
 ```
 
-Elle s'ouvre sur <http://localhost:8501>, accessible depuis cette machine seulement. Ses sorties vont dans `runs/demo/`, à part des campagnes. « Traiter à nouveau » efface les sorties précédentes du ticket.
+Le site s'ouvre sur <http://localhost:8501>, accessible depuis cette machine seulement. Il fait la même chose que `process` et `review`, pour un ticket à la fois :
+
+- **Tickets** : le mail, le code avec le diagnostic écrit sous la ligne fautive, la trace en tableau, puis le brouillon à valider, modifier ou rejeter.
+- **Graphe de l'agent** : chaque étape s'allume quand elle s'exécute. Le dessin vient du vrai graphe LangGraph, et l'étape en cours est lue dans son point de sauvegarde.
+- **Rejeu** : un traitement passé se revoit en accéléré, à partir de son journal. La page indique toujours qu'il s'agit d'un rejeu, et sa vitesse.
+- **Résultats** : quels tickets chaque variante réussit. Une case ouvre le traitement, comparé à la réponse annotée, si les sorties de la campagne sont sur la machine.
+
+Les sorties vont dans `runs/demo/`, à part des campagnes. « Traiter à nouveau » efface les sorties précédentes du ticket. Au clavier : `J` et `K` changent de ticket, `Ctrl` ou `⌘` + `Entrée` valide, `R` rejette.
 
 ## Quand le modèle échoue
 
