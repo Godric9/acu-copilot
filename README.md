@@ -107,6 +107,34 @@ Le code vérifie le plan avant de lancer quoi que ce soit : actions connues, pro
 
 Le journal montre le plan et l'état de chaque étape (faite, en cours, à faire). Dans `results.csv`, `plan` donne les étapes suivies, `plan_source` leur origine (`model`, `fixed` pour le plan de repli, `code` quand il n'y a rien à choisir) et `plans_refused` le nombre de plans refusés.
 
+## Réouverture
+
+Un élève peut répondre à un ticket déjà traité. Le fichier `T-001-R1.eml` est la première réouverture de `T-001`, `T-001-R2.eml` la deuxième :
+
+```bash
+docker compose run --rm app process data/reouvertures/T-001.eml --auto-approve
+docker compose run --rm app process data/reouvertures/T-001-R1.eml
+```
+
+L'agent retrouve le premier ticket par son identifiant, dans la même variante et le même lancer. Il repart d'un résumé : les problèmes, le lieu et le type de chaque bug, et les réponses validées. Le résumé ne contient ni login, ni mail, ni code, ni trace. Si le nouveau mail ne joint aucun fichier `.c`, le code du mail précédent est relu. Sans réponse validée, le ticket est traité comme un nouveau ticket et marqué « résultat partiel ».
+
+Les problèmes d'origine sont traités avec un nouvel indice. Un nouveau bug sans lien avec eux est un **problème annexe** : il est signalé à l'assistant et n'est pas débogué.
+
+| Choix de l'assistant | Effet |
+|---|---|
+| `--approve` | la réponse invite l'élève à ouvrir un nouveau ticket pour le problème annexe (choix par défaut, et celui de `--auto-approve`) |
+| `--treat-side` | l'agent cherche aussi ce bug, puis montre le brouillon complet et attend une nouvelle décision |
+
+Une nouvelle question de notation ou de cours reçoit directement la redirection habituelle.
+
+`data/reouvertures` contient trois tickets annotés et leur réouverture. Les essayer dans un dossier à part, car une campagne réécrit les résultats de son dossier :
+
+```bash
+docker compose run --rm app campaign data/reouvertures --runs 1 --out runs/reouvertures
+```
+
+Dans une annotation, `"side": true` marque un problème annexe : il est réussi quand il est signalé comme tel.
+
 ## Quand le modèle échoue
 
 Un appel échoue s'il dépasse 300 secondes (`ACU_TIMEOUT_S`), si le serveur renvoie une erreur ou si la réponse ne respecte pas le format attendu. Chaque étape a droit à trois essais : deux avec `qwen3:8b`, puis un avec `llama3.2`. Chaque essai a sa ligne dans `costs.csv` (`attempt=2` et `attempt=3` dans `notes`) et dans le journal.
