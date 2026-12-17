@@ -130,6 +130,26 @@ Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
 | `journal.jsonl` | un événement par étape, relié aux coûts par `call_id` |
 | `runs/costs.csv` | une ligne par appel au modèle : tokens, latence, statut |
 
+## Tableaux et figures
+
+Une commande refait tous les tableaux de coûts et toutes les figures d'une campagne, sans appeler le modèle :
+
+```bash
+uv run python -m acu.figures runs/campagne
+```
+
+Elle lit `results.csv`, `metrics.json` et `costs.csv`, et marche donc aussi sur un dossier de `results/`. Elle écrit dans son sous-dossier `figures/` :
+
+| Fichier | Contenu |
+|---|---|
+| `couts.md` | coûts par variante et par étape du modèle, puis les tickets triés par tokens |
+| `succes.png` | taux de succès de chaque variante, avec l'écart-type entre lancers |
+| `boxplots.png` | tokens et temps de calcul par ticket, pour chaque variante |
+| `histogrammes.png` | durée des appels au modèle : leur nombre, et le temps de calcul qu'ils prennent |
+| `cumul.png` | coût cumulé, du ticket le plus coûteux au moins coûteux |
+
+Seuls les lancers complets comptent, et les coûts sont des moyennes par lancer. Un appel arrêté par le délai maximal compte 0 token alors qu'il a calculé 300 secondes : lire les tokens avec le temps de calcul.
+
 ## Tests
 
 Les tests tournent hors ligne, avec un faux serveur de modèle.
