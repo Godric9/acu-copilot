@@ -38,35 +38,44 @@ def useful_runs(runs: list[ToolRun], number: int) -> list[ToolRun]:
     ]
 
 
+def make_diagnoser(client: ModelClient, journal: Journal):
+    """Build the function that asks the model where the bug of one Problem is."""
+
+    def diagnose_problem(state: TicketState, number: int) -> Diagnostic | None:
+        """Return the Diagnostic of the Problem at this position, from 1. None when there is no code or no valid answer."""
+        ticket, problem = state["ticket"], state["problems"][number - 1]
+        label = f"problème {number}"
+        if not ticket.code_files:
+            journal.event("diagnose", "error", None, f"{label} : aucun fichier .c joint")
+            return None
+        system = load_prompt("diagnose")
+        question = f"{problem_block(problem)}\n\n{code_blocks(ticket)}\n\n<trace>\n{ticket.trace}\n</trace>"
+        if runs := useful_runs(state["tool_runs"], number):
+            system += load_prompt("diagnose_tools")
+            question += f"\n\n{execution_blocks(runs)}"
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": question}]
+        result = client.call(messages, Diagnostic, ticket.id, "diagnose", think=True)
+
+        if result.status == "ok":
+            d = result.value
+            journal.event("diagnose", "ok", result.call_id, f"{label} : {d.function}, ligne {d.line}, {d.error_type}")
+            return d
+        # First line only: a ValidationError can quote the model's whole answer.
+        journal.event("diagnose", "error", result.call_id, f"{label} : {result.status} : {result.error.splitlines()[0]}")
+        return None
+
+    return diagnose_problem
+
+
 def make_diagnose_node(client: ModelClient, journal: Journal):
-    """Build the node that asks the model where the bug is, once per Problem that needs a Diagnostic."""
+    """Build the node of the fixed workflow: one Diagnostic per Problem that needs it."""
+    diagnose_problem = make_diagnoser(client, journal)
 
     def diagnose(state: TicketState) -> dict:
-        ticket = state["ticket"]
-        diagnostics = list(state["diagnostics"])
-
-        for i, problem in enumerate(state["problems"]):
-            if not problem.needs_diagnostic():
-                continue
-            label = f"problème {i + 1}"
-            if not ticket.code_files:
-                journal.event("diagnose", "error", None, f"{label} : aucun fichier .c joint")
-                continue
-            system = load_prompt("diagnose")
-            question = f"{problem_block(problem)}\n\n{code_blocks(ticket)}\n\n<trace>\n{ticket.trace}\n</trace>"
-            if runs := useful_runs(state["tool_runs"], i + 1):
-                system += load_prompt("diagnose_tools")
-                question += f"\n\n{execution_blocks(runs)}"
-            messages = [{"role": "system", "content": system}, {"role": "user", "content": question}]
-            result = client.call(messages, Diagnostic, ticket.id, "diagnose", think=True)
-
-            if result.status == "ok":
-                d = result.value
-                journal.event("diagnose", "ok", result.call_id, f"{label} : {d.function}, ligne {d.line}, {d.error_type}")
-                diagnostics[i] = d
-            else:
-                # First line only: a ValidationError can quote the model's whole answer.
-                journal.event("diagnose", "error", result.call_id, f"{label} : {result.status} : {result.error.splitlines()[0]}")
-        return {"diagnostics": diagnostics}
+        return {
+            "diagnostics": [
+                diagnose_problem(state, i) if p.needs_diagnostic() else None for i, p in enumerate(state["problems"], start=1)
+            ]
+        }
 
     return diagnose

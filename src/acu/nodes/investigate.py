@@ -25,44 +25,54 @@ def describe(run: ToolRun) -> str:
     return ", ".join(parts)
 
 
-def make_investigate_node(client: ModelClient, tools: ToolClient, journal: Journal):
-    """Build the node that runs the student's code in the sandbox, before the Diagnostic of each Problem."""
+class Investigator:
+    """Runs the student's code in the sandbox, for one Problem at a time. Both methods may raise SandboxError."""
 
-    def run_tool(number: int, call: ToolCall, ticket: Ticket, call_id: str | None) -> ToolRun:
+    def __init__(self, client: ModelClient, tools: ToolClient, journal: Journal):
+        self.client = client
+        self.tools = tools
+        self.journal = journal
+
+    def _run_tool(self, number: int, call: ToolCall, ticket: Ticket, call_id: str | None) -> ToolRun:
         """Run one tool and log it. A refused call is a result like another: the model reads it and goes on."""
         test_code = str(call.arguments.get("test_code", ""))
         try:
-            result = tools.call(call.name, call.arguments, ticket.code_files)
+            result = self.tools.call(call.name, call.arguments, ticket.code_files)
             run = ToolRun(problem=number, tool=call.name, status=result.status, test_code=test_code, output=result.output)
         except (PermissionError, ValueError) as e:
             # The name comes from the model, which may repeat the student's words: keep it short.
             run = ToolRun(problem=number, tool=call.name[:40], status="refused", test_code=test_code, output=str(e)[:200])
         status = "partial" if run.status == "refused" else "ok"
-        journal.event("investigate", status, call_id, f"problème {number} : {describe(run)}")
+        self.journal.event("investigate", status, call_id, f"problème {number} : {describe(run)}")
         return run
 
-    def investigate_problem(number: int, problem: Problem, ticket: Ticket) -> list[ToolRun]:
-        """Compile, then let the model choose the programs to run."""
-        # The compilation is always useful: the code decides it, not the model.
-        runs = [run_tool(number, ToolCall("compile_code", {}), ticket, None)]
-        offered = [tool for tool in tools.discover() if tool["function"]["name"] != "compile_code"]
+    def compile(self, number: int, ticket: Ticket) -> ToolRun:
+        """Compile the student's files, without any model call."""
+        return self._run_tool(number, ToolCall("compile_code", {}), ticket, None)
+
+    def test(self, number: int, problem: Problem, ticket: Ticket, compilation: ToolRun) -> list[ToolRun]:
+        """Let the model write and run small programs, until the bug is reproduced or the rounds are spent."""
+        runs = []
+        offered = [tool for tool in self.tools.discover() if tool["function"]["name"] != "compile_code"]
         messages = [
             {"role": "system", "content": load_prompt("investigate")},
             {
                 "role": "user",
                 "content": f"{problem_block(problem)}\n\n{code_blocks(ticket)}\n\n<trace>\n{ticket.trace}\n</trace>\n\n"
-                f'<compilation status="{runs[0].status}">\n{runs[0].output}\n</compilation>',
+                f'<compilation status="{compilation.status}">\n{compilation.output}\n</compilation>',
             },
         ]
         seen = []
         for _ in range(MAX_ROUNDS):
-            result = client.choose_tools(messages, offered, ticket.id, "investigate")
+            result = self.client.choose_tools(messages, offered, ticket.id, "investigate")
             if result.status != "ok":
-                journal.event("investigate", "error", result.call_id, f"problème {number} : {result.status}, pas de choix d'outil")
+                self.journal.event(
+                    "investigate", "error", result.call_id, f"problème {number} : {result.status}, pas de choix d'outil"
+                )
                 break
             calls = [call for call in result.value[:MAX_CALLS] if call not in seen]
             if not calls:  # the model is done, or asks for the same program again
-                journal.event("investigate", "ok", result.call_id, f"problème {number} : fin de l'enquête")
+                self.journal.event("investigate", "ok", result.call_id, f"problème {number} : fin de l'enquête")
                 break
             seen += calls
             messages.append(
@@ -72,10 +82,15 @@ def make_investigate_node(client: ModelClient, tools: ToolClient, journal: Journ
                 }
             )
             for call in calls:
-                run = run_tool(number, call, ticket, result.call_id)
+                run = self._run_tool(number, call, ticket, result.call_id)
                 runs.append(run)
                 messages.append({"role": "tool", "tool_name": call.name, "content": f"status: {run.status}\n{run.output}"})
         return runs
+
+
+def make_investigate_node(client: ModelClient, tools: ToolClient, journal: Journal):
+    """Build the node of the fixed workflow: compile, then test, before the Diagnostic of every Problem."""
+    investigator = Investigator(client, tools, journal)
 
     def investigate(state: TicketState) -> dict:
         ticket = state["ticket"]
@@ -84,7 +99,10 @@ def make_investigate_node(client: ModelClient, tools: ToolClient, journal: Journ
             if not problem.needs_diagnostic() or not ticket.code_files:
                 continue
             try:
-                runs += investigate_problem(number, problem, ticket)
+                # The compilation is always useful: the code decides it, not the model.
+                compilation = investigator.compile(number, ticket)
+                runs.append(compilation)
+                runs += investigator.test(number, problem, ticket, compilation)
             except SandboxError as e:
                 # The Diagnostic can still read the code, as in the base variant.
                 journal.event("investigate", "error", summary=str(e))
