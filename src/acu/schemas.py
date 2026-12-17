@@ -78,10 +78,12 @@ CATEGORY_DESCRIPTION = (
     "As soon as the student refers to a failing test, the category is trace.\n"
     "- code: the student asks about their own code without pointing to a failing test of the trace "
     "(a crash, a segfault, a wrong behaviour, a trace they cannot read).\n"
-    "- notation: anything about the grade and not about the code "
-    "(how many tests to pass, which percentage of the test suite, how the grade is computed).\n"
+    "- notation: only the grade "
+    "(how many tests to pass, which percentage of the test suite, how the grade is computed). "
+    "A question that does not mention the grade is never notation.\n"
     "- out_of_scope: no concrete error: a simple question whose answer is easy to find, "
-    "a general question about the subject, or a request like 'debug this for me' without a precise error."
+    "a general question about the subject, the course, the C language or a tool, "
+    "or a request like 'debug this for me' without a precise error."
 )
 
 
