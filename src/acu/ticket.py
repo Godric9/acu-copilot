@@ -38,6 +38,16 @@ def failed_tests(trace: str) -> set[str]:
     }
 
 
+def failure_text(trace: str, test: str) -> str:
+    """Return what the trace says about one failing test, or an empty string."""
+    try:
+        root = ElementTree.fromstring(trace)
+    except ElementTree.ParseError:
+        return ""
+    cases = [case for case in root.iter("testcase") if case.get("name") == test]
+    return "\n".join(" ".join([*failure.attrib.values(), *failure.itertext()]) for case in cases for failure in case)
+
+
 def read_ticket(path: Path) -> Ticket:
     """
     Read a Ticket from a mail file (.eml): headers, plain-text body and attachments.
