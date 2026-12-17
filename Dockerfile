@@ -23,6 +23,18 @@ USER acu
 ENTRYPOINT ["acu"]
 CMD ["process", "data/exemples/T-001.eml"]
 
+# --- web: the page of the demonstration ------------------------------------
+FROM app AS web
+USER root
+RUN uv sync --locked --no-dev --group web
+COPY demo.py ./
+COPY .streamlit ./.streamlit
+USER acu
+EXPOSE 8501
+# Inside the container, listen on every address: compose.yaml publishes the port on localhost only.
+ENTRYPOINT ["streamlit", "run", "demo.py", "--server.address=0.0.0.0"]
+CMD []
+
 # --- sandbox: gcc and the MCP server that runs the student's code ----------
 FROM app AS sandbox
 USER root

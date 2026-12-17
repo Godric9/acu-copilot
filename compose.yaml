@@ -17,6 +17,18 @@ services:
       sandbox:
         condition: service_healthy
 
+  # Web page of the demonstration (profile "web"), on this machine only: http://localhost:8501
+  web:
+    extends:
+      service: app
+    build:
+      target: web
+    profiles: ["web"]
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - ./results:/app/results:ro
+
   # Compiles and runs the student's C code. No network: the app talks to it through a Unix socket.
   sandbox:
     build:
