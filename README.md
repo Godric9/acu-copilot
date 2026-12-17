@@ -70,7 +70,7 @@ Le code s'exécute dans le conteneur `sandbox`, un serveur MCP à deux outils : 
 
 Le modèle ne peut appeler que les outils de cette liste, et l'application fournit elle-même les fichiers de l'élève. Un problème de format ne lance rien. Le journal montre chaque appel et son résultat. Si la sandbox ne répond pas, `process` continue avec la lecture seule et marque le résultat « partiel » ; une campagne s'arrête.
 
-`--variant` accepte `base`, `tools` ou `critique`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. `tools` et `critique` ont besoin de Docker ; `base` marche aussi avec `uv run acu`.
+`--variant` accepte `base`, `tools`, `critique` ou `planner`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. Chaque variante ajoute un motif à la précédente. Seule `base` marche aussi avec `uv run acu` ; les autres ont besoin de Docker.
 
 ## Relire le brouillon
 
@@ -79,6 +79,20 @@ La variante `critique` ajoute à `tools` une relecture du brouillon avant l'assi
 Un brouillon refusé est réécrit, au plus deux fois. S'il est encore refusé, l'assistant reçoit le dernier brouillon, marqué « résultat partiel », avec la raison du refus.
 
 La campagne mesure à part, sans modèle et pour toutes les variantes, les brouillons qui donnent la correction : une ligne de `fix`, ou un bloc de C de plus d'une ligne. Une correction donnée en mots n'est pas comptée. Dans `results.csv`, `revisions` compte les réécritures et `refused` les réponses encore refusées à la fin.
+
+## Laisser le modèle planifier
+
+Dans les autres variantes, les étapes sont fixes. Avec `planner`, le modèle écrit d'abord un plan pour chercher les bugs du ticket, à partir de trois actions :
+
+| Action | Effet |
+|---|---|
+| `compile_code` | compile le code dans la sandbox |
+| `run_tests` | écrit et lance de petits programmes ; demande `compile_code` avant |
+| `diagnose` | localise le bug ; obligatoire, en dernier pour chaque problème |
+
+Le code vérifie le plan avant de lancer quoi que ce soit : actions connues, problèmes existants, ordre, pas de doublon. Un plan refusé revient au modèle avec la liste des erreurs. Après trois plans refusés, ou si le modèle ne répond pas, l'agent suit le plan fixe : les trois actions pour chaque problème. La nétiquette, la critique et la validation humaine ne font pas partie du plan : le modèle ne peut pas les sauter.
+
+Le journal montre le plan et l'état de chaque étape (faite, en cours, à faire). Dans `results.csv`, `plan` donne les étapes suivies, `plan_source` leur origine (`model`, `fixed` pour le plan de repli, `code` quand il n'y a rien à choisir) et `plans_refused` le nombre de plans refusés.
 
 ## Quand le modèle échoue
 
