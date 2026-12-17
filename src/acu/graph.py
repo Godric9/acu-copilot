@@ -1,10 +1,12 @@
 import json
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.store.base import BaseStore
 
 from acu.history import original_id
 from acu.journal import Journal
 from acu.model import ModelClient
+from acu.memory import keep_case
 from acu.netiquette import check, rejection_message
 from acu.nodes.classify import FALLBACK_PROBLEM, make_classify_node
 from acu.nodes.critique import after_critique, make_critique_node, written_by_model
@@ -131,8 +133,27 @@ def make_prepare_node(journal: Journal):
     return prepare
 
 
-def make_write_node(journal: Journal):
-    """Build the node that records the Decision, and writes the final draft.md unless the Assistant rejected it."""
+def validated_replies(state: TicketState, message: str) -> list[tuple[int, str]]:
+    """
+    The replies worth keeping in the long-term memory, each with the number of its Problem.
+
+    Only about a Diagnostic: the other replies are fixed texts. When the Assistant rewrote a message
+    about several Problems, only the parts they left as they were can be told apart.
+    """
+    alone = len(state["problems"]) == 1
+    return [
+        (i, message if alone else reply)
+        for i, (diagnostic, reply) in enumerate(zip(state["diagnostics"], state["replies"]), start=1)
+        if diagnostic and diagnostic.error_type != "coding-style" and (alone or reply in message) and DRAFT_FALLBACK not in (message if alone else reply)
+    ]
+
+
+def make_write_node(journal: Journal, store: BaseStore | None = None):
+    """
+    Build the node that records the Decision, and writes the final draft.md unless the Assistant rejected it.
+
+    With a store, the validated replies also feed the long-term memory.
+    """
 
     def write(state: TicketState) -> dict:
         out_dir, decision = state["out_dir"], state["decision"]
@@ -142,7 +163,11 @@ def make_write_node(journal: Journal):
             return {}
         message = decision.message if decision.action == "edit" else state["draft"].message
         (out_dir / "draft.md").write_text(message.rstrip("\n") + "\n", encoding="utf-8")
-        journal.event("write", "ok", summary="decision.json et draft.md écrits")
+        cases = validated_replies(state, message) if store is not None else []
+        for number, reply in cases:
+            keep_case(store, state["ticket"], number, state["diagnostics"][number - 1], reply)
+        kept = f" ; {len(cases)} cas gardé(s) en mémoire" if cases else ""
+        journal.event("write", "ok", summary=f"decision.json et draft.md écrits{kept}")
         return {}
 
     return write
@@ -156,6 +181,7 @@ def build_graph(
     tools: ToolClient | None = None,
     critique: bool = False,
     planner: bool = False,
+    store: BaseStore | None = None,
 ):
     """
     Wire the workflow. Two branches: the formal Netiquette check, then whether any Problem needs a Diagnostic.
@@ -166,6 +192,7 @@ def build_graph(
     With tools, investigate runs the student's code in the sandbox just before diagnose.
     With critique, the Draft is reviewed before prepare, and goes back to draft while it is refused (bounded).
     With planner, the model chooses the steps between classify and draft: plan, then execute once per step.
+    The store, the long-term memory, is only fed by a human Decision: a campaign validates everything.
     The Netiquette, the critique and the validation are not in the plan: the model cannot skip them.
 
     In a Réouverture, validate can send the Problèmes annexes back to the step after classify.
@@ -181,7 +208,7 @@ def build_graph(
     graph.add_node("draft", make_draft_node(client, journal))
     graph.add_node("prepare", make_prepare_node(journal))
     graph.add_node("validate", make_validate_node(journal, auto_approve))
-    graph.add_node("write", make_write_node(journal))
+    graph.add_node("write", make_write_node(journal, None if auto_approve else store))
 
     graph.add_edge(START, "read")
     graph.add_edge("read", "netiquette")

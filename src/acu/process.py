@@ -1,14 +1,16 @@
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.store.sqlite import SqliteStore
 from langgraph.types import Command
 
 from acu.graph import build_graph
 from acu.history import History, KnownProblem, load_history, with_earlier_files
 from acu.journal import Journal
+from acu.memory import FILE
 from acu.model import ModelClient, ollama_chat
 from acu.netiquette import Violation
 from acu.schemas import Critique, Decision, Diagnostic, Draft, NetiquetteReview, Plan, PlanStep, Problem, ReopenedProblem, Ticket, ToolRun
@@ -53,6 +55,15 @@ def serializer() -> JsonPlusSerializer:
 
 
 @contextmanager
+def open_memory(out: Path):
+    """Open the long-term memory of an output folder, shared by its variants and its runs."""
+    out.mkdir(parents=True, exist_ok=True)
+    with SqliteStore.from_conn_string(str(out / FILE)) as store:
+        store.setup()
+        yield store
+
+
+@contextmanager
 def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: bool, chat, tools: ToolClient | None):
     """Open the graph of one Ticket with its saved state, and render the Journal on the way out, even after a crash."""
     ticket_id = out_dir.name
@@ -63,10 +74,12 @@ def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: b
     critique = level >= CONFIGURATIONS.index("critique")
     planner = level >= CONFIGURATIONS.index("planner")
     client = ModelClient(out / "costs.csv", journal, variant=variant, run=run, chat=chat)
-    with SqliteSaver.from_conn_string(str(out_dir / "checkpoint.sqlite")) as saver:
+    with SqliteSaver.from_conn_string(str(out_dir / "checkpoint.sqlite")) as saver, (
+        nullcontext() if auto_approve else open_memory(out)
+    ) as store:
         saver.serde = serializer()
         try:
-            graph = build_graph(client, journal, auto_approve, saver, tools, critique, planner)
+            graph = build_graph(client, journal, auto_approve, saver, tools, critique, planner, store)
             yield graph, {"configurable": {"thread_id": ticket_id}}
         finally:
             if journal.path.exists():
