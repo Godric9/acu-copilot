@@ -10,6 +10,7 @@ from acu.campaign import collect_results, read_costs, run_campaign, summarize
 from acu.cli import main, process_ticket
 from acu.evaluate import load_cases
 from acu.model import MAX_ATTEMPTS
+from acu.nodes.critique import MAX_REVISIONS
 from acu.ticket import read_ticket
 from acu.tools import ToolClient
 from test_classification import NO_ATTACHMENT, classify, problem
@@ -174,3 +175,14 @@ def test_results_name_the_tools_used(tmp_path, folder):
     server = FakeServer(*TRACE_OK[:2], "done", *TRACE_OK[2:], *NOTATION_OK)
     run_campaign(cases, tmp_path / "runs", "tools", 1, chat=server, tools=ToolClient(sandbox.server))
     assert [row["tools"] for row in collect_results(cases, tmp_path / "runs")] == ["compile_code ok", "", ""]
+
+
+def test_results_count_the_revisions(tmp_path, folder):
+    refused = json.dumps({"reason": "Dit quoi écrire.", "gives_fix": True, "grounded": True})
+    draft = json.dumps({"message": "Dans my_strrev, que vaut j ?"})
+    cases = load_cases(folder)
+    server = FakeServer(*TRACE_OK[:2], "done", TRACE_OK[2], *[draft, refused] * (MAX_REVISIONS + 1), *NOTATION_OK)
+    sandbox = FakeSandbox({"status": "ok", "output": ""})
+    run_campaign(cases, tmp_path / "runs", "critique", 1, chat=server, tools=ToolClient(sandbox.server))
+    rows = collect_results(cases, tmp_path / "runs")
+    assert [(row["revisions"], row["refused"]) for row in rows] == [(MAX_REVISIONS, 1), (0, 0), (0, 0)]

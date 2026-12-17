@@ -7,6 +7,7 @@ from pathlib import Path
 from statistics import mean, stdev
 
 from acu.evaluate import Case, score
+from acu.graph import problem_records
 from acu.model import ollama_chat
 from acu.process import process_ticket, ticket_dir
 from acu.tools import ToolClient
@@ -54,16 +55,14 @@ def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClie
 
     observation = {
         "sha256": case.sha256, "latency_s": round(latency_s, 3), "error": error,
-        "netiquette": [], "review": [], "problems": [], "tools": [], "draft": None,
+        "netiquette": [], "review": [], "problems": [], "tools": [], "revisions": 0, "draft": None,
         "calls": read_costs(out)[before:],  # the rows of this Ticket only: costs.csv also keeps older runs
     }
     if state:
         observation["netiquette"] = [v.rule for v in state["violations"]]
         observation["review"] = [f.rule for f in state["review"].failures] if state["review"] else []
-        observation["problems"] = [
-            {**p.model_dump(), "diagnostic": d.model_dump() if d else None}
-            for p, d in zip(state["problems"], state["diagnostics"])
-        ]
+        observation["problems"] = problem_records(state)
+        observation["revisions"] = state["revisions"]
         observation["tools"] = [f"{r.tool} {r.status}" for r in state["tool_runs"]]
         observation["draft"] = state["draft"].message if state["draft"] else None
     return observation
@@ -131,6 +130,8 @@ def result_row(case: Case, variant: str, run: int, observation: dict) -> dict:
         "calls": len(calls),
         "model_steps": len(steps),
         "tools": " ; ".join(observation.get("tools", [])),
+        "revisions": observation.get("revisions", 0),  # older observations have no critique
+        "refused": sum(not c["grounded"] or c["gives_fix"] for p in observation["problems"] if (c := p.get("critique"))),
         "review": " ".join(observation["review"]),
         "error": (observation["error"] or "").split(":")[0],  # the type only: a message may quote the code
     }
