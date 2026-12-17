@@ -10,13 +10,13 @@ from acu.graph import build_graph
 from acu.journal import Journal
 from acu.model import ModelClient, ollama_chat
 from acu.netiquette import Violation
-from acu.schemas import Decision, Diagnostic, Draft, NetiquetteReview, Problem, Ticket, ToolRun
+from acu.schemas import Critique, Decision, Diagnostic, Draft, NetiquetteReview, Problem, Ticket, ToolRun
 from acu.tools import ToolClient
 
 # The only classes a checkpoint may rebuild: without this list, LangGraph loads any class named in the file.
 STATE_TYPES = [
     (c.__module__, c.__name__)
-    for c in (Ticket, Violation, NetiquetteReview, Problem, Diagnostic, Draft, Decision, ToolRun)
+    for c in (Ticket, Violation, NetiquetteReview, Problem, Diagnostic, Draft, Critique, Decision, ToolRun)
 ]
 # The configurations to compare. Each one adds a pattern to the previous one.
 CONFIGURATIONS = ("base", "tools")
@@ -84,7 +84,7 @@ def process_ticket(
         (out_dir / name).unlink(missing_ok=True)
     state = {
         "ticket": ticket, "violations": [], "review": None, "problems": [], "tool_runs": [], "diagnostics": [],
-        "draft": None, "decision": None, "out_dir": out_dir,
+        "replies": [], "critiques": [], "revisions": 0, "draft": None, "decision": None, "out_dir": out_dir,
     }
     with open_graph(out_dir, out, variant, run, auto_approve, chat, tools) as (graph, config):
         return graph.invoke(state, config)

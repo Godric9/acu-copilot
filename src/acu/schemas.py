@@ -222,6 +222,22 @@ class Draft(BaseModel):
     )
 
 
+class Critique(BaseModel):
+    """The verdict on the reply to one Problem, before the Assistant reads it."""
+
+    reason: str = Field(
+        ...,
+        description="One sentence in French, for the Assistant: quote the words of the reply closest to giving the correction, "
+        "or say what does not match the Diagnostic.",
+    )
+    gives_fix: bool = Field(..., description="true when the reply gives the correction, in code or in words.")
+    grounded: bool = Field(..., description="true when the reply is about the place and the error type of the Diagnostic.")
+
+    @property
+    def accepted(self) -> bool:
+        return self.grounded and not self.gives_fix
+
+
 class Decision(BaseModel):
     """What the Assistant decides about a Draft. Written by a human (or --auto-approve), never by the model."""
 
