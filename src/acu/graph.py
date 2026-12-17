@@ -6,6 +6,7 @@ from acu.journal import Journal
 from acu.model import ModelClient
 from acu.netiquette import check, rejection_message
 from acu.nodes.classify import FALLBACK_PROBLEM, make_classify_node
+from acu.nodes.critique import after_critique, make_critique_node
 from acu.nodes.diagnose import make_diagnose_node
 from acu.nodes.draft import DRAFT_FALLBACK, make_draft_node
 from acu.nodes.investigate import make_investigate_node
@@ -77,7 +78,21 @@ def missing_parts(state: TicketState) -> list[str]:
             missing.append(f"Diagnostic du problème {i}")
     if DRAFT_FALLBACK in state["draft"].message:
         missing.append("rédaction du Brouillon")
+    for i, (diagnostic, reply, critique) in enumerate(zip(state["diagnostics"], state["replies"], state["critiques"]), start=1):
+        if critique and not critique.accepted:
+            missing.append(f"Brouillon du problème {i}, refusé par la critique")
+        elif critique is None and diagnostic and reply != DRAFT_FALLBACK:
+            missing.append(f"critique du Brouillon du problème {i}")
     return missing
+
+
+def problem_records(state: TicketState) -> list[dict]:
+    """Each Problem with its Diagnostic and its critique, null when not needed or failed: every run has the same keys."""
+    critiques = state["critiques"] or [None] * len(state["problems"])
+    return [
+        {**p.model_dump(), "diagnostic": d.model_dump() if d else None, "critique": c.model_dump() if c else None}
+        for p, d, c in zip(state["problems"], state["diagnostics"], critiques)
+    ]
 
 
 def make_prepare_node(journal: Journal):
@@ -90,12 +105,7 @@ def make_prepare_node(journal: Journal):
         (out_dir / "netiquette_review.json").write_text(
             review.model_dump_json(indent=2) if review else "null", encoding="utf-8"
         )
-        # Each Problem with its Diagnostic, null when not needed or failed: every run has the same files.
-        problems = [
-            {**p.model_dump(), "diagnostic": d.model_dump() if d else None}
-            for p, d in zip(state["problems"], state["diagnostics"])
-        ]
-        (out_dir / "problems.json").write_text(json.dumps(problems, indent=2, ensure_ascii=False), encoding="utf-8")
+        (out_dir / "problems.json").write_text(json.dumps(problem_records(state), indent=2, ensure_ascii=False), encoding="utf-8")
         (out_dir / "proposal.md").write_text(state["draft"].message + "\n", encoding="utf-8")
         if missing := missing_parts(state):
             journal.event("prepare", "partial", summary=f"résultat partiel, à reprendre à la main : {', '.join(missing)}")
@@ -124,7 +134,12 @@ def make_write_node(journal: Journal):
 
 
 def build_graph(
-    client: ModelClient, journal: Journal, auto_approve: bool = False, checkpointer=None, tools: ToolClient | None = None
+    client: ModelClient,
+    journal: Journal,
+    auto_approve: bool = False,
+    checkpointer=None,
+    tools: ToolClient | None = None,
+    critique: bool = False,
 ):
     """
     Wire the workflow. Two branches: the formal Netiquette check, then whether any Problem needs a Diagnostic.
@@ -133,6 +148,7 @@ def build_graph(
                      netiquette -> reject -> END          classify -> draft
 
     With tools, investigate runs the student's code in the sandbox just before diagnose.
+    With critique, the Draft is reviewed before prepare, and goes back to draft while it is refused (bounded).
 
     validate pauses the graph until the Assistant decides. The pause needs a checkpointer, auto_approve does not.
     """
@@ -160,7 +176,12 @@ def build_graph(
         graph.add_edge("investigate", "diagnose")
     graph.add_conditional_edges("classify", after_classify, {"diagnose": before_diagnose, "draft": "draft"})
     graph.add_edge("diagnose", "draft")
-    graph.add_edge("draft", "prepare")
+    if critique:
+        graph.add_node("critique", make_critique_node(client, journal))
+        graph.add_edge("draft", "critique")
+        graph.add_conditional_edges("critique", after_critique, ["draft", "prepare"])
+    else:
+        graph.add_edge("draft", "prepare")
     graph.add_edge("prepare", "validate")
     graph.add_edge("validate", "write")
     graph.add_edge("write", END)

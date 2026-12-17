@@ -134,7 +134,8 @@ def test_markdown_journal_shows_what_is_left(tmp_path, out_dir):
     ]
     resume(tmp_path, action="approve")
     states = dict(rows(out_dir / "journal.md"))
-    assert states.pop("Exécution dans la sandbox") == "non nécessaire"  # the base variant has no tool
+    # The base variant has no tool and no critique
+    assert states.pop("Exécution dans la sandbox") == states.pop("Critique du Brouillon") == "non nécessaire"
     assert set(states.values()) == {"faite"}
 
     process_ticket(read_ticket(REJECTED_TICKET), tmp_path, chat=FakeServer())

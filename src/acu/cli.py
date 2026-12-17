@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from acu.campaign import collect_results, print_summary, run_campaign, summarize, write_results
 from acu.evaluate import load_cases
 from acu.graph import missing_parts
+from acu.nodes.critique import verdict
 from acu.process import configuration, process_ticket, resume_ticket, ticket_dir
 from acu.schemas import Decision
 from acu.ticket import read_ticket
@@ -33,7 +34,8 @@ def print_ticket(state: dict) -> None:
         print("Nétiquette : à relire")
         for f in review.failures:
             print(f"  {f.rule} : {f.reason}")
-    for i, (p, d) in enumerate(zip(state["problems"], state["diagnostics"]), start=1):
+    critiques = state["critiques"] or [None] * len(state["problems"])
+    for i, (p, d, c) in enumerate(zip(state["problems"], state["diagnostics"], critiques), start=1):
         test = f" ({p.failed_test})" if p.failed_test else ""
         if d:
             outcome = f"{d.file}, {d.function}, ligne {d.line}, {d.error_type}"
@@ -45,13 +47,15 @@ def print_ticket(state: dict) -> None:
         print(f"  Question   : {p.summary}")
         if d:
             print(f"  Diagnostic : {d.explanation}")
+        if c:
+            print(f"  Critique   : {verdict(c)} ; {c.reason}")
     print(f"\n--- Brouillon ---\n{state['draft'].message}\n-----------------\n")
 
 
 def main(argv: list[str] | None = None) -> None:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--out", type=Path, default=Path("runs"), help="dossier des sorties (défaut : runs)")
-    common.add_argument("--variant", type=variant_name, default="base", help="base, ou tools pour exécuter le code (défaut : base)")
+    common.add_argument("--variant", type=variant_name, default="base", help="base, tools (exécute le code) ou critique (tools, puis relecture du Brouillon) ; défaut : base")
     common.add_argument("--run", type=int, default=1, help="numéro du lancer (défaut : 1)")
 
     parser = argparse.ArgumentParser(prog="acu", description="ACU, Assistant Copilot Unit")
@@ -68,7 +72,7 @@ def main(argv: list[str] | None = None) -> None:
     campaign = commands.add_parser("campaign", help="traite un jeu de Tickets annotés plusieurs fois et mesure l'Agent")
     campaign.add_argument("folder", type=Path, help="dossier des Tickets : un .eml et un .json de même nom par Ticket")
     campaign.add_argument("--out", type=Path, default=Path("runs"), help="dossier des sorties (défaut : runs)")
-    campaign.add_argument("--variant", type=variant_name, default="base", help="base, ou tools pour exécuter le code (défaut : base)")
+    campaign.add_argument("--variant", type=variant_name, default="base", help="base, tools (exécute le code) ou critique (tools, puis relecture du Brouillon) ; défaut : base")
     campaign.add_argument("--runs", type=int, default=3, help="nombre de lancers (défaut : 3)")
     args = parser.parse_args(argv)
     {"process": run_process, "review": run_review, "campaign": run_evaluation}[args.command](args)

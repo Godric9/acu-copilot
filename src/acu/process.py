@@ -19,7 +19,7 @@ STATE_TYPES = [
     for c in (Ticket, Violation, NetiquetteReview, Problem, Diagnostic, Draft, Critique, Decision, ToolRun)
 ]
 # The configurations to compare. Each one adds a pattern to the previous one.
-CONFIGURATIONS = ("base", "tools")
+CONFIGURATIONS = ("base", "tools", "critique")
 OUTPUTS = [
     "checkpoint.sqlite", "checkpoint.sqlite-wal", "checkpoint.sqlite-shm", "journal.jsonl", "journal.md",
     "netiquette_review.json", "problems.json", "proposal.md", "decision.json", "draft.md", "rejection.md", "observation.json",
@@ -50,12 +50,14 @@ def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: b
     ticket_id = out_dir.name
     journal = Journal(out_dir / "journal.jsonl", ticket_id)
     # Nothing connects to the sandbox before the first tool call.
-    tools = (tools or ToolClient()) if configuration(variant) == "tools" else None
+    level = CONFIGURATIONS.index(configuration(variant))
+    tools = (tools or ToolClient()) if level >= CONFIGURATIONS.index("tools") else None
+    critique = level >= CONFIGURATIONS.index("critique")
     client = ModelClient(out / "costs.csv", journal, variant=variant, run=run, chat=chat)
     with SqliteSaver.from_conn_string(str(out_dir / "checkpoint.sqlite")) as saver:
         saver.serde = JsonPlusSerializer(allowed_msgpack_modules=STATE_TYPES)
         try:
-            yield build_graph(client, journal, auto_approve, saver, tools), {"configurable": {"thread_id": ticket_id}}
+            yield build_graph(client, journal, auto_approve, saver, tools, critique), {"configurable": {"thread_id": ticket_id}}
         finally:
             if journal.path.exists():
                 journal.write_markdown()
@@ -76,6 +78,7 @@ def process_ticket(
     The graph stops before the final Draft and waits for resume_ticket(), unless the
     Ticket breaks the Netiquette or auto_approve is set (evaluation campaigns).
     The "tools" variants run the student's code in the sandbox before the Diagnostic.
+    The "critique" variants do the same, and review the Draft before the Assistant reads it.
     costs.csv is shared in <out>: its rows carry variant and run.
     """
     out_dir = ticket_dir(ticket.id, out, variant, run)

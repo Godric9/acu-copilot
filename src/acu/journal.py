@@ -14,6 +14,7 @@ STEPS = {
     "investigate": "Exécution dans la sandbox",
     "diagnose": "Diagnostic",
     "draft": "Rédaction du Brouillon",
+    "critique": "Critique du Brouillon",
     "prepare": "Préparation de la validation",
     "validate": "Validation par l'Assistant",
     "write": "Écriture finale",
