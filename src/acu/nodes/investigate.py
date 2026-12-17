@@ -53,7 +53,7 @@ class Investigator:
     def test(self, number: int, problem: Problem, ticket: Ticket, compilation: ToolRun) -> list[ToolRun]:
         """Let the model write and run small programs, until the bug is reproduced or the rounds are spent."""
         runs = []
-        offered = [tool for tool in self.tools.discover() if tool["function"]["name"] != "compile_code"]
+        offered = [tool for tool in self.tools.discover() if tool["function"]["name"] == "run_test"]
         messages = [
             {"role": "system", "content": load_prompt("investigate")},
             {

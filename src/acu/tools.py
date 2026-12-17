@@ -10,7 +10,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from acu.sandbox import COMPILE_TIMEOUT_S, RUN_TIMEOUT_S, SOCKET, Execution
 
-ALLOWED = ("compile_code", "run_test")
+ALLOWED = ("compile_code", "run_test", "check_style")
 URL = "http://localhost:8000/mcp"  # only for the Host header: the requests go through the Unix socket
 TIMEOUT_S = 3 * (COMPILE_TIMEOUT_S + RUN_TIMEOUT_S)  # the sandbox runs one program at a time
 

@@ -23,7 +23,7 @@ def test_client_discovers_the_tools():
             return (await client.list_tools()).tools
 
     tools = {tool.name: tool for tool in anyio.run(run)}
-    assert set(tools) == {"compile_code", "run_test"}
+    assert set(tools) == {"compile_code", "run_test", "check_style"}
     assert all(tool.description for tool in tools.values())
     assert tools["run_test"].input_schema["required"] == ["files", "test_code"]
 
@@ -37,3 +37,16 @@ def test_call_returns_a_structured_result():
 def test_wrong_call_is_an_error_and_not_a_crash():
     assert call("run_test", {"files": {"../a.c": ""}, "test_code": ""}).is_error
     assert call("delete_everything", {}).is_error
+
+
+@pytest.mark.parametrize("rule, good, bad", [
+    ("fun.length", "void f(void)\n{\n" + "    g();\n" * 40 + "}\n", "void f(void)\n{\n" + "    g();\n" * 41 + "}\n"),
+    ("fun.arg.count", "int f(int a, int b, int c, int d)\n{\n    return 0;\n}\n", "int f(int a, int b, int c, int d, int e)\n{\n    return 0;\n}\n"),
+    ("decl.single", "int a;\nint b;\n", "int a, b;\n"),
+    ("file.trailing", "int a;\n", "int a; \n"),
+])
+def test_coding_style_rules(rule, good, bad):
+    """This tool only reads the code: it works without the container."""
+    assert call("check_style", {"files": {"a.c": good}}).structured_content == {"status": "ok", "output": ""}
+    result = call("check_style", {"files": {"a.c": bad}}).structured_content
+    assert result["status"] == "failed" and result["output"].startswith(f"a.c:1: {rule}")
