@@ -1,10 +1,14 @@
 """Long-term memory: what a validated reply leaves behind, and what the "memory" variant does with it."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
+from acu.campaign import fill_memory, run_campaign
+from acu.cli import main
+from acu.evaluate import load_cases
 from acu.memory import CASES, MAX_CASES, exercise_of, keep_case, similar_cases, without_names
 from acu.model import MAX_ATTEMPTS
 from acu.process import open_memory, process_ticket, resume_ticket
@@ -165,3 +169,38 @@ def test_without_a_case_the_draft_is_the_one_of_the_planner(tmp_path):
 def test_nothing_to_recall_without_a_bug(tmp_path):
     *_, recalled = run(tmp_path, REVIEW_OK, classify(problem("notation")))
     assert recalled == ["aucun bug à comparer"]
+
+
+# --- The campaign ------------------------------------------------------------
+
+
+@pytest.fixture
+def annotated(tmp_path):
+    folder = tmp_path / "dev"
+    folder.mkdir()
+    for suffix in (".eml", ".json"):
+        shutil.copy(MAILS / f"T-001{suffix}", folder)
+    return folder
+
+
+def test_a_campaign_needs_a_memory(tmp_path, annotated):
+    with pytest.raises(ValueError, match="mémoire vide"):
+        run_campaign(load_cases(annotated), tmp_path / "runs", "memory", 1, chat=FakeServer())
+
+
+@pytest.mark.parametrize("reply, kept", [
+    (DRAFT["message"], 1),
+    ("Dans la boucle, que vaut j ?", 0),  # does not name the function of the Diagnostic
+])
+def test_fill_memory_with_the_good_replies(tmp_path, annotated, reply, kept):
+    cases_, source, out = load_cases(annotated), tmp_path / "source", tmp_path / "runs"
+    run_campaign(cases_, source, "base", 2, chat=FakeServer(*[*FIRST[:3], json.dumps({"message": reply})] * 2))
+    assert fill_memory(cases_, source, out) == kept and len(cases(out)) == kept
+
+
+def test_fill_memory_leaves_a_wrong_diagnostic_out(tmp_path, annotated, capsys):
+    cases_, source = load_cases(annotated), tmp_path / "source"
+    wrong = json.dumps({**DIAGNOSTIC, "line": 3})
+    run_campaign(cases_, source, "base", 1, chat=FakeServer(*FIRST[:2], wrong, FIRST[3]))
+    with pytest.raises(SystemExit, match="Aucune bonne réponse"):
+        main(["fill-memory", str(annotated), "--source", str(source), "--out", str(tmp_path / "runs")])

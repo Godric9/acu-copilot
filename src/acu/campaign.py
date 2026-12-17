@@ -8,8 +8,11 @@ from statistics import mean, stdev
 
 from acu.evaluate import Case, score
 from acu.graph import problem_records
+from acu.memory import CASES, keep_case
 from acu.model import ollama_chat
-from acu.process import process_ticket, ticket_dir
+from acu.nodes.critique import check_facts
+from acu.process import configuration, open_memory, process_ticket, ticket_dir
+from acu.schemas import Diagnostic
 from acu.tools import ToolClient
 
 # name in metrics.json: (label, factor, unit) for the screen
@@ -55,7 +58,7 @@ def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClie
 
     observation = {
         "sha256": case.sha256, "latency_s": round(latency_s, 3), "error": error,
-        "netiquette": [], "review": [], "problems": [], "plan": [], "plan_source": "", "plans_refused": 0, "tools": [], "revisions": 0, "draft": None,
+        "netiquette": [], "review": [], "problems": [], "plan": [], "plan_source": "", "plans_refused": 0, "tools": [], "recalled": [], "revisions": 0, "draft": None,
         "calls": read_costs(out)[before:],  # the rows of this Ticket only: costs.csv also keeps older runs
     }
     if state:
@@ -66,6 +69,7 @@ def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClie
         observation["plan"] = [f"{s.action} {s.problem}" for s in state["plan"].steps] if state["plan"] else []
         observation["plan_source"], observation["plans_refused"] = state["plan_source"], state["plans_refused"]
         observation["tools"] = [f"{r.tool} {r.status}" for r in state["tool_runs"]]
+        observation["recalled"] = [case.ticket_id for cases in state["recalled"] for case in cases]
         observation["draft"] = state["draft"].message if state["draft"] else None
     return observation
 
@@ -95,8 +99,13 @@ def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=oll
     Process every Ticket <runs> times, skipping those already observed: an interrupted campaign goes on.
 
     Raises:
+        ValueError: a "memory" variant without any validated case would measure the "planner" one under another name.
         ConnectionError: the model server or the sandbox stopped answering. The Ticket is not recorded: it says nothing about the Agent.
     """
+    if configuration(variant) == "memory":
+        with open_memory(out) as store:
+            if not store.search(CASES, limit=1):
+                raise ValueError(f"mémoire vide dans {out} : la remplir d'abord avec acu fill-memory")
     for run in range(1, runs + 1):  # run by run: an interruption leaves complete runs behind
         for case in cases:
             label = f"lancer {run}/{runs}  {case.ticket.id}"
@@ -113,6 +122,31 @@ def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=oll
             path.write_text(json.dumps(observation, indent=2, ensure_ascii=False), encoding="utf-8")
             verdict = "réussi" if score(case.truth, observation)["success"] else "échoué"
             print(f"{label}  {verdict}  {observation['latency_s']:.0f} s", flush=True)
+
+
+def fill_memory(cases: list[Case], source: Path, out: Path) -> int:
+    """
+    Fill the long-term memory of <out> with the good replies of another campaign, and return how many cases it added.
+
+    The annotation stands in for the Assistant: a reply is kept when its Diagnostic matches it and when
+    nothing shows the fix. Tickets with several Problems are left out: their message is one text.
+    Use another set of Tickets than the measured one, or the Agent would read its own exam.
+    """
+    kept = 0
+    with open_memory(out) as store:
+        for case in cases:
+            for folder in sorted(source.glob("*/run*")) if len(case.truth.problems) == 1 else []:
+                observation = load_observation(case, source, folder.parent.name, int(folder.name.removeprefix("run")))
+                if not observation or not (row := score(case.truth, observation))["success"]:
+                    continue
+                if not row["error_types_expected"] or row["error_types_found"] + row["bugs_found"] < 2 or row["leaks_found"]:
+                    continue
+                diagnostic = Diagnostic(**observation["problems"][0]["diagnostic"])
+                if check_facts(observation["draft"], diagnostic) is None:
+                    keep_case(store, case.ticket, 1, diagnostic, observation["draft"])
+                    kept += 1
+                    break  # one case per Ticket
+    return kept
 
 
 def result_row(case: Case, variant: str, run: int, observation: dict) -> dict:
@@ -135,6 +169,7 @@ def result_row(case: Case, variant: str, run: int, observation: dict) -> dict:
         "plan_source": observation.get("plan_source", ""),
         "plans_refused": observation.get("plans_refused", 0),
         "tools": " ; ".join(observation.get("tools", [])),
+        "recalled": " ".join(observation.get("recalled", [])),
         "revisions": observation.get("revisions", 0),  # older observations have no critique
         "refused": sum(not c["grounded"] or c["gives_fix"] for p in observation["problems"] if (c := p.get("critique"))),
         "review": " ".join(observation["review"]),
