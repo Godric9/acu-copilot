@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from acu.netiquette import Violation
-from acu.schemas import Critique, Decision, Diagnostic, Draft, NetiquetteReview, Problem, Ticket, ToolRun
+from acu.schemas import Critique, Decision, Diagnostic, Draft, NetiquetteReview, Plan, Problem, Ticket, ToolRun
 
 
 class TicketState(TypedDict):
@@ -12,6 +12,10 @@ class TicketState(TypedDict):
     violations: list[Violation]
     review: NetiquetteReview | None
     problems: list[Problem]
+    plan: Plan | None  # None in the fixed workflow
+    plan_source: str  # "model", "fixed" (fallback), "code" (no choice to make), "" without a planner
+    plans_refused: int
+    steps_done: int
     tool_runs: list[ToolRun]  # empty without the sandbox
     diagnostics: list[Diagnostic | None]  # one per problem, None when not needed or failed
     replies: list[str]  # one per problem: the parts of the Draft

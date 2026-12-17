@@ -200,6 +200,23 @@ class NetiquetteReview(BaseModel):
     failures: list[FuzzyFailure]
 
 
+Action = Literal["compile_code", "run_tests", "diagnose"]
+
+
+class PlanStep(BaseModel):
+    """One action on one Problem. The list of actions is closed: the model cannot invent one."""
+
+    action: Action
+    problem: int = Field(..., ge=1, description="Number of the problem, as given in the question.")
+
+
+class Plan(BaseModel):
+    """What the Agent will do to find the bugs, in order. Checked by check_plan before anything runs."""
+
+    reason: str = Field(..., description="One short sentence in French: why these steps are enough.")
+    steps: list[PlanStep] = Field(..., max_length=15, description="The steps in order.")  # 5 problems x 3 actions
+
+
 class ToolRun(BaseModel):
     """One call to a tool of the sandbox, and its result."""
 

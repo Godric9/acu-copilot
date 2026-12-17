@@ -11,6 +11,8 @@ STEPS = {
     "netiquette": "Nétiquette, règles formelles",
     "netiquette_review": "Nétiquette, règles floues",
     "classify": "Classification en Problèmes",
+    "plan": "Planification",
+    "execute": "Exécution du plan",
     "investigate": "Exécution dans la sandbox",
     "diagnose": "Diagnostic",
     "draft": "Rédaction du Brouillon",
@@ -28,12 +30,17 @@ def render_journal(ticket_id: str, events: list[dict]) -> str:
 
     Meant for a graph that is paused or finished: the first step after the last
     event is the one in progress, and an earlier step without event was not needed.
+    The steps of a plan that are not done yet are listed one by one.
     """
     planned = list(STEPS)
     if any(e["step"] == "reject" for e in events):  # the Rejet nétiquette ends the processing
         planned = ["read", "netiquette", "reject"]
     logged = [e["step"] for e in events]
     last = max((planned.index(step) for step in logged), default=-1)
+
+    # The steps of the plan (acu.nodes.plan.step_label), without those already done.
+    done = [e["summary"] for e in events if e["step"] == "execute"]
+    left = [e["summary"] for e in events if e["step"] == "plan" and e["summary"].startswith("étape ") and e["summary"] not in done]
 
     rows = []
     for i, step in enumerate(planned):
@@ -42,8 +49,10 @@ def render_journal(ticket_id: str, events: list[dict]) -> str:
             # A summary can quote the model: keep it on one line, inside its cell.
             summary = " ".join((e["summary"] or "").split()).replace("|", "\\|")
             rows.append((name, STATES[e["status"]], e["timestamp"][11:19], summary, e["call_id"] or ""))
-        if step not in logged:
-            state = "non nécessaire" if i < last else "en cours" if i == last + 1 else "à faire"
+        if step == "execute" and left:
+            rows += [(name, "en cours" if summary == left[0] else "à faire", "", summary, "") for summary in left]
+        elif step not in logged:
+            state = "non nécessaire" if i < last else "en cours" if i == last + 1 and not left else "à faire"
             rows.append((name, state, "", "", ""))
     header = ("Étape", "État", "Heure (UTC)", "Résultat", "Appel au modèle")
     table = "\n".join("| " + " | ".join(row) + " |" for row in [header, ("---",) * 5, *rows])
