@@ -3,8 +3,6 @@
 !pyproject.toml
 !uv.lock
 !src/
-!demo.py
-!.streamlit/
 !tests/
 !data/
 **/__pycache__

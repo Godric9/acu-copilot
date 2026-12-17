@@ -17,12 +17,12 @@ services:
       sandbox:
         condition: service_healthy
 
-  # Web page of the demonstration (profile "web"), on this machine only: http://localhost:8501
+  # Site of the demonstration (profile "web"), on this machine only: http://localhost:8501
   web:
     extends:
       service: app
-    build:
-      target: web
+    # Inside the container, listen on every address: the port is published on localhost only.
+    command: ["site", "--host", "0.0.0.0"]
     profiles: ["web"]
     ports:
       - "127.0.0.1:8501:8501"

@@ -27,9 +27,6 @@ dev = [
     "matplotlib>=3.11.2",
     "pytest>=9.2.0",
 ]
-web = [
-    "streamlit>=1.68.0",
-]
 
 [project.scripts]
 acu = "acu.cli:main"
