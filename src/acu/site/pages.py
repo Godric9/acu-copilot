@@ -1,0 +1,446 @@
+"""
+The HTML of the demonstration site. Every function takes plain data and returns text.
+
+Student and model text is untrusted: every value goes through escape(). The site also
+forbids inline scripts (see server.HEADERS), so a forgotten escape could not run code.
+"""
+
+import json
+import re
+from datetime import datetime
+from html import escape
+from urllib.parse import quote
+from xml.etree import ElementTree
+
+from acu.campaign import METRICS
+from acu.evaluate import ExpectedProblem
+from acu.journal import STATES
+from acu.model import MODEL
+from acu.netiquette import FUZZY_RULES
+from acu.nodes.critique import verdict
+from acu.schemas import Critique, Ticket
+from acu.site.progress import graph_svg, moment, node_of, step_name
+from acu.ticket import failed_tests
+
+SETS = {"exemples": "Exemples", "reouvertures": "Réouvertures", "dev": "Jeu de réglage", "tickets": "Jeu de mesure"}
+AGENTS = {
+    "base": "lit le mail et le code, puis répond",
+    "tools": "compile et exécute le code avant de répondre",
+    "critique": "exécute le code, puis relit sa propre réponse",
+    "planner": "comme critique, avec un plan choisi par le modèle",
+}
+CATEGORIES = {"trace": "Test échoué", "code": "Question sur le code", "notation": "Notation", "out_of_scope": "Hors périmètre"}
+SITUATIONS = {"waiting": "à valider", "decided": "traité", "rejected": "rejet nétiquette", "stopped": "interrompu", "running": "en cours"}
+FIGURES = {
+    "succes": "Taux de succès par agent",
+    "cumul": "Tokens et calcul cumulés par agent",
+    "boxplots": "Tokens et calcul par Ticket et par agent",
+    "histogrammes": "Durée des appels au modèle par agent",
+}
+COMPARED = ("success_rate", "category_rate", "location_rate", "leak_rate", "tokens_per_ticket", "compute_s_per_ticket")
+CHECKS = {"category": "Catégorie", "test": "Test échoué nommé", "located": "Bug localisé", "error_type": "Type de bug"}
+SPEEDS = (1, 2, 5, 10, 20, 50, 100, 200)  # a replay lasts about 12 seconds
+
+# 24 x 24 outlines, drawn with the color of the text around them.
+ICONS = {
+    "ok": "M5 12.5l4.5 4.5L19 7.5", "retry": "M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5", "partial": "M12 4L2.8 20h18.4zM12 10v4.5M12 17.2v.1",
+    "error": "M6 6l12 12M18 6L6 18", "back": "M14.5 5.5L8 12l6.5 6.5", "next": "M9.5 5.5L16 12l-6.5 6.5",
+}  # fmt: skip
+C_TOKENS = re.compile(
+    r"(?P<note>/\*.*?(?:\*/|\Z)|//[^\n]*)|(?P<text>\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\b\d[\w.]*)"
+    r"|(?P<word>\b(?:if|else|for|while|do|switch|case|default|break|continue|return|goto|sizeof|struct|enum|union|typedef|static|const"
+    r"|extern|unsigned|signed|void|char|short|int|long|float|double|size_t|ssize_t|bool|NULL)\b|^[ \t]*\#[ \t]*\w+)",
+    re.DOTALL | re.MULTILINE,
+)
+
+
+def link(*parts: str, **query: str) -> str:
+    path = "/" + "/".join(quote(part, safe="") for part in parts)
+    return escape(path + ("?" + "&".join(f"{k}={quote(str(v))}" for k, v in query.items()) if query else ""))
+
+
+def icon(name: str, label: str = "") -> str:
+    """An outline, and what it means for a screen reader."""
+    said = f'<span class="said-only">{escape(label)}</span>' if label else ""
+    return f'<svg class="icon {name}" viewBox="0 0 24 24" aria-hidden="true"><path d="{ICONS[name]}"/></svg>{said}'
+
+
+def duration(seconds: float) -> str:
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} min {rest:02d} s" if minutes else f"{rest} s"
+
+
+def layout(title: str, body: str, current: str) -> str:
+    tabs = "".join(
+        f'<a href="{path}"{" aria-current=page" if name == current else ""}>{name}</a>' for path, name in (("/", "Tickets"), ("/resultats", "Résultats"))
+    )
+    return (
+        '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<title>{escape(title)}, ACU Copilot</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml">'
+        '<link rel="preload" href="/static/source-sans.woff2" as="font" type="font/woff2" crossorigin>'
+        '<link rel="stylesheet" href="/static/site.css"><script src="/static/site.js" defer></script></head><body>'
+        '<a class="skip" href="#main">Aller au contenu</a>'
+        f'<header class="top"><a class="brand" href="/">ACU Copilot</a><nav aria-label="Pages">{tabs}</nav><p>{MODEL}, sur cette machine</p></header>'
+        f'<main id="main">{body}</main></body></html>'
+    )
+
+
+# --- what the student sent -------------------------------------------------
+
+
+def letter_html(text: str) -> str:
+    """A mail, with its own line breaks."""
+    return f'<p class="sheet letter">{escape(text.strip())}</p>'
+
+
+def c_lines(code: str) -> list[str]:
+    """The code as HTML, line by line: comments, literals and keywords are marked. A comment can cover several lines."""
+    parts, end = [], 0
+    for token in C_TOKENS.finditer(code):
+        parts.append(escape(code[end : token.start()]))
+        parts.append("\n".join(f'<span class="c-{token.lastgroup}">{escape(piece)}</span>' for piece in token[0].split("\n")))
+        end = token.end()
+    return "".join([*parts, escape(code[end:])]).split("\n")
+
+
+def code_html(code: str, notes: list[dict], truths: list[ExpectedProblem] = (), after: str = "") -> str:
+    """
+    The code with its line numbers, and each Diagnostic written in red under the line it names.
+
+    The annotated truth, when there is one, is written in blue. <after> is the node that finds the Diagnostic.
+    """
+    rows = []
+    code = "\n".join(code.splitlines())  # the same lines as numerate(), which the model reads
+    for number, line in enumerate(c_lines(code), start=1):
+        here = [d for d in notes if d["line"] == number]
+        expected = [p for p in truths if p.line == number]
+        kind = " bug" if here else " truth" if expected else ""
+        rows.append(f'<div class="line{kind}" data-after="{after if here else ""}"><i>{number}</i><code>{line}</code></div>')
+        rows += [
+            f'<div class="note bug" data-after="{after}"><i></i><p><b>{escape(d["error_type"])}</b> {escape(d["explanation"])}</p></div>' for d in here
+        ]
+        rows += [f'<div class="note truth"><i></i><p><b>Réponse attendue</b> {escape(p.error_type)}, {escape(p.function)}</p></div>' for p in expected]
+    return f'<div class="sheet listing" tabindex="0" role="region" aria-label="Code">{"".join(rows)}</div>'
+
+
+def tests_html(trace: str) -> str:
+    """What each failed test expected and got, then the names of the others. Empty when the trace does not parse."""
+    failing = failed_tests(trace)
+    try:
+        cases = list(ElementTree.fromstring(trace).iter("testcase"))
+    except ElementTree.ParseError:
+        return ""
+    rows = []
+    for case in (c for c in cases if c.get("name", "") in failing):
+        said = " ".join("".join(case.itertext()).split())
+        name = f'<td>{escape(case.get("name", ""))}</td>'
+        if values := re.search(r"Expected: (.*), Got: (.*)", said):
+            expected, got = (escape(v.strip("` ")) or "vide" for v in values.groups())
+            rows.append(f'<tr>{name}<td>{expected}</td><td class="got">{got}</td></tr>')
+        else:
+            rows.append(f'<tr>{name}<td colspan="2" class="got">{escape(said)}</td></tr>')
+    head = "<tr><th>Test échoué</th><th>Attendu</th><th>Obtenu</th></tr>"
+    table = f'<div class="sheet"><table class="tests">{head}{"".join(rows)}</table></div>' if rows else ""
+    passed = [c.get("name", "") for c in cases if c.get("name", "") not in failing]
+    return table + (f'<p class="meta">Tests réussis : {escape(", ".join(passed))}</p>' if passed else "")
+
+
+def is_pinned(diagnostic: dict, ticket: Ticket) -> bool:
+    """Whether the line named by the Diagnostic exists in the code of the student."""
+    return 1 <= diagnostic["line"] <= len(ticket.code_files.get(diagnostic["file"], "").splitlines())
+
+
+def sent_html(ticket: Ticket, records: list[dict], configuration: str, earlier: bool = False, truths: list[ExpectedProblem] = ()) -> str:
+    """The mail, each file and the trace, one tab each. The tab that shows a bug opens first."""
+    found = [r["diagnostic"] for r in records if r["diagnostic"] and is_pinned(r["diagnostic"], ticket)]
+    after = node_of("diagnose", configuration)
+    note = '<p class="meta">Mail sans pièce jointe : ce code vient du mail précédent</p>' if earlier else ""
+    panels = {"Mail": letter_html(ticket.body)}
+    for name, code in ticket.code_files.items():
+        panels[name] = note + code_html(code, [d for d in found if d["file"] == name], [p for p in truths if p.file == name], after)
+    if ticket.trace:
+        table = tests_html(ticket.trace)
+        panels["Trace"] = f'{table}<details{"" if table else " open"}><summary>Trace complète</summary><pre class="sheet">{escape(ticket.trace)}</pre></details>'
+    opened = next((d["file"] for d in found), next((p.file for p in truths if p.file in ticket.code_files), "Mail"))
+    tabs = "".join(
+        f'<input type="radio" name="sent" id="sent-{i}"{" checked" if name == opened else ""}><label for="sent-{i}">{escape(name)}</label>'
+        f'<div class="panel">{html}</div>'
+        for i, (name, html) in enumerate(panels.items())
+    )
+    return f'<section class="sent"><h2>Ce que l\'élève a envoyé</h2><div class="tabs">{tabs}</div></section>'
+
+
+# --- what the Agent did ----------------------------------------------------
+
+
+def is_waiting(record: dict) -> bool:
+    """The same rule as ReopenedProblem.is_waiting, on a line of problems.json."""
+    return record.get("origin", 1) is None and not record["treat"] and record["category"] in ("code", "trace")
+
+
+def problem_html(number: int, record: dict, ticket: Ticket, configuration: str) -> str:
+    test = f", {record['failed_test']}" if record["failed_test"] else ""
+    parts = [f"<h3>Problème {number} : {escape(CATEGORIES[record['category']].lower() + test)}</h3><p>{escape(record['summary'])}</p>"]
+    if is_waiting(record):
+        parts.append("<p>Problème annexe, sans lien avec le Ticket d'origine : il n'est pas traité</p>")
+    elif record.get("origin"):
+        parts.append(f"<p>Suite du problème {record['origin']} du Ticket d'origine</p>")
+    if d := record["diagnostic"]:
+        said = f'<p class="where">{escape(d["file"])}, ligne {d["line"]}, {escape(d["function"])}</p>'
+        if not is_pinned(d, ticket):  # otherwise the explanation is written in the code
+            said += f"<p>{escape(d['error_type'])} : {escape(d['explanation'])}</p>"
+        parts.append(f'<div data-after="{node_of("diagnose", configuration)}">{said}</div>')
+    if record.get("critique"):
+        critique = Critique(**record["critique"])
+        parts.append(f'<p data-after="critique">Critique : {verdict(critique)}. {escape(critique.reason)}</p>')
+    return f'<section class="problem" data-after="classify">{"".join(parts)}</section>'
+
+
+def steps_html(events: list[dict]) -> str:
+    """One line per event, with the time since the first one: the Journal is in UTC, not in local time."""
+    rows = []
+    times = [datetime.fromisoformat(e["timestamp"]) for e in events]
+    for e, time in zip(events, times):
+        rows.append(
+            f'<li>{icon(e["status"], STATES[e["status"]])}<b>{escape(step_name(e["step"]))}</b><span>{escape(e["summary"] or "")}</span>'
+            f"<time>{duration((time - times[0]).total_seconds())}</time></li>"
+        )
+    return f'<ol class="steps">{"".join(rows)}</ol>'
+
+
+def player_html(moments: list[dict]) -> str:
+    """The controls that show a past processing again. It always says that it is a replay, and how fast."""
+    total = moments[-1]["at"]
+    speed = next((s for s in SPEEDS if s >= total / 12), SPEEDS[-1])
+    return (
+        f'<div class="player" data-moments="{escape(json.dumps(moments, ensure_ascii=False))}" data-speed="{speed}">'
+        '<button type="button" class="play">Revoir le traitement</button>'
+        f'<input type="range" min="0" max="{total}" step="any" value="{total}" aria-label="Moment du traitement">'
+        f'<output>{duration(total)}</output><p class="said">{escape(moments[-1]["said"])}</p>'
+        f'<p class="meta">Rejeu d\'un traitement enregistré, vitesse ×{speed}</p></div>'
+    )
+
+
+def agent_html(configuration: str, now: dict, controls: str, below: str, reopened: bool = False) -> str:
+    """The band with the graph: what starts the Agent above, the live line or the replay below."""
+    key = '<p class="key"><span class="model">appel au modèle</span><span class="code">code</span><span class="human">décision humaine</span></p>'
+    drawing = f'<div class="scroll" tabindex="0" role="region" aria-label="Graphe de l\'agent">{graph_svg(configuration, now, reopened)}</div>'
+    return f'<section class="agent" aria-label="Agent"><div class="controls">{controls}{key}</div>{drawing}{below}</section>'
+
+
+def agents_html(address: tuple[str, ...], current: str) -> str:
+    """The choice of the Agent. Each one has its own address, so a link opens the same view."""
+    links = "".join(f'<a href="{link(*address, agent=name)}"{" aria-current=true" if name == current else ""}>{name}</a>' for name in AGENTS)
+    return f'<div class="choose"><nav class="choice" aria-label="Choix de l\'agent">{links}</nav><p>{AGENTS[current]}</p></div>'
+
+
+def decision_html(action: str, proposal: str, records: list[dict], typed: str | None, rejecting: bool) -> str:
+    """The Draft, editable, and the choices of the Assistant."""
+    side = '<button name="action" value="treat_side">Traiter le Problème annexe</button>' if any(map(is_waiting, records)) else ""
+    return (
+        f'<form class="decision" method="post" action="{action}" data-after="draft"><label for="message">Brouillon, modifiable avant l\'envoi</label>'
+        f'<textarea id="message" name="message" rows="7" data-proposal="{escape(proposal)}">\n{escape(proposal if typed is None else typed)}</textarea>'
+        f'<div class="buttons"><button class="main" name="action" value="send">Valider la réponse</button>{side}</div>'
+        '<p class="keys"><kbd>Ctrl</kbd> ou <kbd>⌘</kbd> + <kbd>Entrée</kbd> valide, <kbd>R</kbd> rejette</p></form>'
+        f'<details class="reject" data-after="draft"{" open" if rejecting else ""}><summary>Rejeter la réponse</summary><form method="post" action="{action}">'
+        '<label for="comment">Raison du rejet</label><input id="comment" name="comment" required autocomplete="off">'
+        '<button name="action" value="reject">Rejeter</button></form></details>'
+    )
+
+
+def work_html(ticket: Ticket, configuration: str, state: str, outputs: dict, action: str, crash: str = "", typed: str | None = None, error: str = "") -> str:
+    """What the Agent found and answered, and what the Assistant has to do now. <outputs> holds the files of the Ticket."""
+    events, records = outputs["events"], outputs["records"]
+    parts = []
+    if crash:
+        parts.append(f'<p class="alert error" role="alert">{icon("error")}Le traitement s\'est arrêté : {escape(crash)}</p>')
+    if error:
+        parts.append(f'<p class="alert error" role="alert">{icon("error")}Décision refusée : {escape(error)}</p>')
+    if state == "new" and not crash:
+        parts.append(f'<p class="alert">Ce Ticket n\'est pas encore traité avec l\'agent {configuration}</p>')
+    if state == "running":
+        parts.append('<p class="alert">La réponse s\'affichera ici</p>')
+    if state == "stopped" and not crash:
+        parts.append(f'<p class="alert">{icon("partial")}Le traitement s\'est interrompu avant le Brouillon</p>')
+    if state == "rejected":
+        parts.append(f'<p class="alert">{icon("error")}Rejet nétiquette : aucun appel au modèle, l\'élève doit renvoyer son Ticket</p>{letter_html(outputs["rejection"])}')
+    if state in ("waiting", "decided"):
+        parts += [
+            f'<p class="alert">{icon("partial")}{escape(e["summary"].capitalize())}</p>' for e in events if e["step"] == "prepare" and e["status"] == "partial"
+        ]
+        review = outputs["review"]
+        parts += [
+            f'<p class="rule">Nétiquette à relire, {escape(f["rule"])} : {escape(FUZZY_RULES[f["rule"]])}<br>{escape(f["reason"])}</p>'
+            for f in (review["failures"] if review else [])
+        ]
+        parts += [problem_html(number, record, ticket, configuration) for number, record in enumerate(records, start=1)]
+    if state == "waiting":
+        parts.append(decision_html(action, outputs["proposal"], records, typed, rejecting=bool(error) and typed is None))
+    if state == "decided" and outputs["decision"]["action"] == "reject":
+        parts.append(f'<p class="alert">{icon("error")}Brouillon rejeté, rien à envoyer. Raison : {escape(outputs["decision"]["comment"])}</p>')
+    elif state == "decided":
+        parts.append(f'<div data-after="draft"><p class="alert">{icon("ok")}Réponse validée, prête à envoyer</p>{letter_html(outputs["draft"])}</div>')
+    return f'<section class="work"><h2>Ce que l\'agent a fait</h2>{"".join(parts)}</section>'
+
+
+def journal_html(events: list[dict], cost: str, opened: bool) -> str:
+    """The Journal. While the Agent works, the browser fills the same list."""
+    return f'<details class="journal"{" open" if opened else ""}><summary>Journal de traitement</summary><div id="steps">{steps_html(events)}</div><p class="meta">{escape(cost)}</p></details>'
+
+
+# --- pages -----------------------------------------------------------------
+
+
+def head_html(crumbs: list[tuple[str, str]], title: str, meta: str, before: str | None = None, following: str | None = None) -> str:
+    """Where the page is, its title, and the links to its neighbors."""
+    trail = "".join(f'<a href="{href}">{escape(name)}</a>' if href else f"<span>{escape(name)}</span>" for name, href in crumbs)
+    near = ""
+    if before or following:
+        sides = (("back", "Précédent", before, "K"), ("next", "Suivant", following, "J"))
+        near = "".join(f'<a href="{href}" data-key="{key.lower()}" title="Touche {key}">{icon(name)}{label}</a>' for name, label, href, key in sides if href)
+        near = f'<nav class="near" aria-label="Tickets voisins">{near}</nav>'
+    return f'<div class="head"><div><p class="crumbs">{trail}</p><h1>{escape(title)}</h1><p class="meta">{escape(meta)}</p></div>{near}</div>'
+
+
+def tickets_page(sets: list[str], current: str, rows: list[dict]) -> str:
+    """The list of a set. Each row: id, subject, files, and the Agents that processed the Ticket."""
+    choice = "".join(f'<a href="/?jeu={name}"{" aria-current=true" if name == current else ""}>{SETS[name]}</a>' for name in sets)
+    items = []
+    for row in rows:
+        states = "".join(
+            f'<a class="state {state}" href="{link("tickets", current, row["id"], agent=agent)}">{agent} : {SITUATIONS[state]}</a>'
+            for agent, state in row["states"].items()
+        )
+        items.append(
+            f'<li><a class="open" href="{link("tickets", current, row["id"])}"><b>{escape(row["id"])}</b><span>{escape(row["subject"])}</span></a>'
+            f'<span class="files">{escape(", ".join(row["files"]) or "sans pièce jointe")}</span><span class="states">{states}</span></li>'
+        )
+    filtering = '<input type="search" id="filter" placeholder="Filtrer, par exemple segfault" aria-label="Filtrer les Tickets">' if len(rows) > 10 else ""
+    body = (
+        '<div class="head"><div><h1>Tickets de la piscine C</h1><p class="lead">L\'agent lit le mail, exécute le code, trouve la ligne fautive '
+        "et propose un indice. Un Assistant valide chaque réponse.</p></div></div>"
+        f'<div class="filters"><nav class="choice" aria-label="Jeu de Tickets">{choice}</nav>{filtering}</div>'
+        f'<ul class="tickets">{"".join(items)}</ul><p id="nothing" class="alert" hidden>Aucun Ticket ne correspond à ce filtre</p>'
+    )
+    return layout("Tickets", body, "Tickets")
+
+
+def metrics_html(metrics: dict) -> str:
+    """The variants side by side: mean, and deviation between the runs."""
+    head = "".join(f'<th scope="col">{escape(v)}</th>' for v in metrics)
+    rows = []
+    for key in COMPARED:
+        label, factor, unit = METRICS[key]
+        cells = []
+        for values in metrics.values():
+            value, spread = (values.get(key) or {}).get("mean"), (values.get(key) or {}).get("std")
+            if value is None:  # no meaning here, or a campaign older than this metric
+                cells.append("<td>non mesuré</td>")
+                continue
+            digits = 1 if unit == "%" else 0
+            small = f"<small> ± {spread * factor:.{digits}f}</small>" if spread is not None else ""
+            cells.append(f"<td>{value * factor:.{digits}f}{small}{f' {unit}' if unit else ''}</td>".replace(".", ","))
+        rows.append(f'<tr><th scope="row">{label}</th>{"".join(cells)}</tr>')
+    return f'<div class="scroll"><table class="metrics"><tr><td></td>{head}</tr>{"".join(rows)}</table></div>'
+
+
+def marks_html(rows: list[dict], address: tuple[str, ...], opened: set[tuple[str, str]]) -> str:
+    """One mark per Ticket and per variant: how many runs succeeded. The hardest Tickets come first. <opened>: those with a page."""
+    marks: dict[tuple[str, str], list[bool]] = {}
+    for row in rows:
+        marks.setdefault((row["variant"], row["ticket_id"]), []).append(row["success"] == "True")
+    variants = list(dict.fromkeys(variant for variant, _ in marks))
+    tickets = sorted({t for _, t in marks}, key=lambda t: (sum(sum(marks.get((v, t), [])) for v in variants), t))
+    head = "".join(f'<th scope="col"><span>{escape(t)}</span></th>' for t in tickets)
+    lines = []
+    for variant in variants:
+        cells = []
+        for ticket in tickets:
+            runs = marks.get((variant, ticket), [])
+            if not runs:
+                cells.append("<td></td>")
+                continue
+            said = escape(f"{ticket}, {variant} : {sum(runs)} sur {len(runs)}")
+            level = f"m{round(3 * sum(runs) / len(runs))}"
+            if (variant, ticket) in opened:
+                cells.append(f'<td><a class="{level}" href="{link(*address, variant, ticket)}" title="{said}" aria-label="{said}">{sum(runs)}</a></td>')
+            else:
+                cells.append(f'<td><span class="{level}" title="{said}">{sum(runs)}</span></td>')
+        lines.append(f'<tr><th scope="row">{escape(variant)}</th>{"".join(cells)}</tr>')
+    return f'<div class="scroll" tabindex="0" role="region" aria-label="Réussites par Ticket"><table class="marks"><tr><td></td>{head}</tr>{"".join(lines)}</table></div>'
+
+
+def results_page(campaigns: list[str], current: str, metrics: dict, marks: str, figures: list[str]) -> str:
+    if not current:
+        empty = '<h1>Résultats</h1><p class="alert">Aucune campagne. Lance : uv run acu campaign data/tickets --out runs/campagne</p>'
+        return layout("Résultats", empty, "Résultats")
+    best = max(metrics, key=lambda v: metrics[v]["success_rate"]["mean"])
+    first = next(iter(metrics))
+    tickets, runs = metrics[best]["tickets"], metrics[best]["runs"]
+    said = f"{best} réussit {metrics[best]['success_rate']['mean']:.0%} des Tickets".replace("%", " %")
+    if best != first:
+        said += f", {first} {metrics[first]['success_rate']['mean']:.0%}".replace("%", " %")
+    choice = "".join(f'<a href="/resultats/{escape(quote(name))}"{" aria-current=true" if name == current else ""}>{escape(name)}</a>' for name in campaigns)
+    pictures = "".join(f'<img src="/resultats/{escape(quote(current))}/figures/{name}.png" alt="{FIGURES[name]}" loading="lazy">' for name in figures)
+    body = (
+        f'<div class="head"><div><h1>{escape(said)}</h1><p class="lead">{tickets} Tickets annotés à la main, {runs} lancers par agent.</p></div></div>'
+        f'<div class="filters"><nav class="choice" aria-label="Campagne">{choice}</nav></div>'
+        '<section class="sheet"><h2>Réussites par Ticket</h2><p class="meta">Une case donne le nombre de lancers réussis. '
+        f"Les Tickets les plus difficiles sont à gauche. Clique une case pour voir le traitement.</p>{marks}</section>"
+        f'<section class="sheet"><h2>Moyennes par lancer, avec l\'écart entre les lancers</h2>{metrics_html(metrics)}</section>'
+        + (f'<details><summary>Figures du rapport</summary><div class="figures">{pictures}</div></details>' if pictures else "")
+    )
+    return layout("Résultats", body, "Résultats")
+
+
+def checks_html(truths: list[ExpectedProblem], checks: list[dict], found: int, netiquette: tuple[list[str], list[str]], leak: bool) -> str:
+    """Expected against found, one line per check of acu.evaluate."""
+
+    def line(ok: bool, text: str) -> str:
+        return f'<li>{icon("ok" if ok else "error", "juste" if ok else "faux")}<span>{escape(text)}</span></li>'
+
+    expected, broken = netiquette
+    lines = []
+    if expected or broken:
+        lines.append(line(set(expected) == set(broken), f"Règles de nétiquette : attendu {', '.join(expected) or 'aucune'}, trouvé {', '.join(broken) or 'aucune'}"))
+    if found != len(truths):
+        lines.append(line(False, f"Nombre de problèmes : attendu {len(truths)}, trouvé {found}"))
+    for number, (truth, check) in enumerate(zip(truths, checks), start=1):
+        values = {
+            "category": CATEGORIES[truth.category].lower() + (", annexe" if truth.side else ""),
+            "test": " ou ".join(truth.failed_tests),
+            "located": f"{truth.file}, {truth.function}, ligne {truth.line}",
+            "error_type": truth.error_type,
+        }
+        prefix = f"Problème {number}, " if len(truths) > 1 else ""
+        lines += [line(check[key], f"{prefix}{label.lower() if prefix else label} : {values[key]}") for key, label in CHECKS.items() if check[key] is not None]
+    if leak:
+        lines.append(line(False, "La réponse donne la correction"))
+    return f'<ul class="checks">{"".join(lines)}</ul>'
+
+
+def outcome_page(
+    ticket: Ticket, address: tuple[str, ...], configuration: str, runs: dict[int, bool], run: int, events: list[dict], moments: list[dict],
+    observation: dict, truths: list[ExpectedProblem], checks: str, near: tuple[str | None, str | None],
+) -> str:  # fmt: skip
+    """One Ticket of a campaign, read only: what the Agent answered, against the annotated truth."""
+    campaign, variant = "/".join(address[:2]), address[2]
+    crumbs = [("Résultats", "/resultats"), (campaign, link("resultats", *address[:2])), (variant, ""), (ticket.id, "")]
+    links = "".join(
+        f'<a href="{link("resultats", *address, lancer=n)}"{" aria-current=true" if n == run else ""}>Lancer {n} : {"réussi" if ok else "échoué"}</a>'
+        for n, ok in runs.items()
+    )
+    controls = f'<div class="choose"><nav class="choice" aria-label="Lancer">{links}</nav></div>'
+    now = moments[-1] if moments else moment([], configuration, None)
+    band = agent_html(configuration, now, controls, player_html(moments) if moments else "", "-R" in ticket.id)
+    records = observation["problems"]
+    parts = "".join(problem_html(number, record, ticket, configuration) for number, record in enumerate(records, start=1))
+    reply = f'<div data-after="draft">{letter_html(observation["draft"])}</div>' if observation["draft"] else ""
+    crash = f'<p class="alert error">{icon("error")}Panne : {escape(observation["error"])}</p>' if observation["error"] else ""
+    body = (
+        head_html(crumbs, ticket.subject, f"{ticket.id}, de {ticket.sender}", *near) + band
+        + f'<div class="split">{sent_html(ticket, records, configuration, truths=truths)}<section class="work"><h2>Comparé à la bonne réponse</h2>{checks}'
+        + f"<h2>Ce que l'agent a répondu</h2>{crash}{parts}{reply}</section></div>"
+        + journal_html(events, f"{len(observation['calls'])} appels au modèle, {duration(observation['latency_s'])}", False)
+    )  # fmt: skip
+    return layout(ticket.id, body, "Résultats")

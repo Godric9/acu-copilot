@@ -1,0 +1,118 @@
+// The server decides what to show. This file copies it on the page, replays it, and adds the keyboard.
+"use strict";
+
+const $ = (selector) => document.querySelector(selector);
+const DONE = ["ok", "partial", "error", "skipped"];
+
+function duration(seconds) {
+  const whole = Math.round(seconds), minutes = Math.floor(whole / 60), rest = whole % 60;
+  return minutes ? `${minutes} min ${String(rest).padStart(2, "0")} s` : `${rest} s`;
+}
+
+// Color the graph as it was at this moment.
+function draw(moment) {
+  for (const node of document.querySelectorAll("[data-node]")) node.dataset.state = moment.nodes[node.dataset.node];
+  for (const edge of document.querySelectorAll("[data-edge]")) edge.classList.toggle("walked", moment.walked.includes(edge.dataset.edge));
+}
+
+// --- the Agent at work ---
+
+function follow(panel) {
+  const source = new EventSource(panel.dataset.live);
+  const doing = $(".doing"), said = $(".said");
+  let moment = null, began = 0, shown = "";
+  function tick() {
+    if (!moment) return;
+    if (moment.waiting) doing.textContent = "En attente : un autre Ticket est en cours de traitement";
+    else doing.textContent = `${moment.doing || "L'agent travaille"}, depuis ${duration((Date.now() - began) / 1000)}`;
+  }
+  source.onmessage = (message) => {
+    moment = JSON.parse(message.data);
+    began = Date.now() - moment.since * 1000;
+    draw(moment);
+    said.textContent = moment.said;
+    $("#steps").innerHTML = moment.steps; // built and escaped by the server
+    const active = $('[data-state="active"]');
+    if (active && moment.doing !== shown) keepInView(active);
+    shown = moment.doing;
+    tick();
+  };
+  source.addEventListener("done", () => { source.close(); location.reload(); });
+  setInterval(tick, 1000);
+}
+
+// On a narrow screen the graph scrolls sideways: follow the node that runs.
+function keepInView(node) {
+  const frame = node.closest(".scroll"), box = node.getBoundingClientRect(), view = frame.getBoundingClientRect();
+  if (box.left < view.left || box.right > view.right) frame.scrollLeft += box.left - view.left - view.width / 2 + box.width / 2;
+}
+
+// --- a past processing, played again ---
+
+function replay(panel) {
+  const moments = JSON.parse(panel.dataset.moments), speed = Number(panel.dataset.speed);
+  const button = panel.querySelector(".play"), slider = panel.querySelector("input"), clock = panel.querySelector("output"), said = panel.querySelector(".said");
+  const end = Number(slider.max), rows = document.querySelectorAll("#steps li"), found = document.querySelectorAll("[data-after]:not([data-after=''])");
+  let playing = null;
+
+  function show(time) {
+    const moment = moments.findLast((m) => m.at <= time) || moments[0], last = moment === moments.at(-1);
+    slider.value = time;
+    clock.textContent = duration(time);
+    slider.setAttribute("aria-valuetext", `${duration(time)}, ${moment.said}`);
+    draw(moment);
+    said.textContent = !last && moment.doing ? `${moment.doing}…` : moment.said;
+    rows.forEach((row, i) => row.classList.toggle("off", i >= moment.count));
+    for (const part of found) part.classList.toggle("later", !last && !DONE.includes(moment.nodes[part.dataset.after] || "ok"));
+  }
+  function stop() {
+    cancelAnimationFrame(playing);
+    playing = null;
+    button.textContent = Number(slider.value) >= end ? "Revoir le traitement" : "Reprendre";
+  }
+  function play() {
+    const from = Number(slider.value) >= end ? 0 : Number(slider.value), began = performance.now();
+    button.textContent = "Pause";
+    playing = requestAnimationFrame(function step(now) {
+      const time = Math.min(end, from + Math.max(0, now - began) / 1000 * speed);
+      show(time);
+      if (time < end) playing = requestAnimationFrame(step);
+      else stop();
+    });
+  }
+  button.addEventListener("click", () => (playing === null ? play() : stop()));
+  slider.addEventListener("input", () => { if (playing !== null) stop(); show(Number(slider.value)); if (playing === null) stop(); });
+}
+
+// --- the list, the Draft, the keyboard ---
+
+function filterTickets(field) {
+  const rows = [...document.querySelectorAll(".tickets li")];
+  field.addEventListener("input", () => {
+    const words = field.value.toLowerCase().split(/\s+/);
+    for (const row of rows) row.hidden = !words.every((word) => row.textContent.toLowerCase().includes(word));
+    $("#nothing").hidden = rows.some((row) => !row.hidden);
+  });
+}
+
+function watchDraft(text) {
+  const button = text.form.querySelector("button.main");
+  const name = () => { button.textContent = text.value.trim() === text.dataset.proposal.trim() ? "Valider la réponse" : "Valider ma version"; };
+  text.addEventListener("input", name);
+  text.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); button.click(); } });
+  name();
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input:not([type=radio]), textarea, select")) return;
+  const neighbor = $(`[data-key="${CSS.escape(e.key.toLowerCase())}"]`), reject = $(".reject");
+  if (neighbor) neighbor.click();
+  else if (e.key.toLowerCase() === "r" && reject) { e.preventDefault(); reject.open = true; $("#comment").focus(); }
+});
+
+// A second click must not send the form twice.
+document.addEventListener("submit", (e) => setTimeout(() => e.target.querySelectorAll("button").forEach((b) => { b.disabled = true; })));
+addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+
+const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft]];
+for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));
