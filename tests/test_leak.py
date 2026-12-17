@@ -2,7 +2,7 @@
 
 import pytest
 
-from acu.leak import gives_fix, has_code_block
+from acu.leak import gives_fix, has_code_block, prescription
 
 FIX = ["size_t j = len - 1 - i;"]
 
@@ -45,3 +45,22 @@ def test_code_of_several_lines(draft):
 ])
 def test_a_single_quoted_line_is_allowed(draft):
     assert not has_code_block(draft)
+
+
+@pytest.mark.parametrize("draft, words", [
+    ("Le test est trop large. Il faut plutôt vérifier les deux bornes. Que vaut i ?", "Il faut"),
+    ("La fonction devrait retourner l'indice.", "devrait"),
+    ("Remplace le test.", "Remplace"),
+])
+def test_telling_what_to_do_is_a_prescription(draft, words):
+    assert prescription(draft) == words
+
+
+@pytest.mark.parametrize("draft", [
+    "Dans f, que devrait valoir i au dernier tour ?",  # asked, not told
+    "Combien de cases doit contenir dst ?",
+    "La boucle s'arrête à n - 1. Que vaut i au dernier tour ?",
+    "Le paramètre devraitrien n'existe pas.",
+])
+def test_a_hint_is_not_a_prescription(draft):
+    assert prescription(draft) is None

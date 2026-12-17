@@ -28,7 +28,7 @@ def verdict(gives_fix=False, grounded=True, reason="Cite « len - 1 - i »."):
     return json.dumps({"reason": reason, "gives_fix": gives_fix, "grounded": grounded})
 
 
-LEAK = draft("Dans my_strrev, j doit valoir len - 1 - i.")
+LEAK = draft("Dans my_strrev, j doit valoir len - 1 - i.")  # no forbidden word: only the model can see it
 
 
 def run(tmp_path, *answers, auto_approve=True):
@@ -87,6 +87,7 @@ def test_revisions_are_bounded(tmp_path, capsys):
 
 @pytest.mark.parametrize("message, fault", [
     ("Dans my_strrev, écris :\n```c\nint i = 0;\ni++;\n```", "donne la correction"),
+    ("Dans my_strrev, il faut plutôt partir de len - 1.", "donne la correction"),
     ("Que vaut j au premier tour ?", "ne suit pas le Diagnostic"),
 ])
 def test_facts_are_checked_without_the_model(tmp_path, message, fault):

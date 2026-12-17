@@ -87,7 +87,7 @@ Un test est reconnu par son nom (`style`, `tidy`) ou parce que son message cite 
 
 ## Relire le brouillon
 
-La variante `critique` ajoute à `tools` une relecture du brouillon avant l'assistant. Un brouillon est refusé s'il donne la correction, en code ou en mots, ou s'il ne suit pas le diagnostic. Deux contrôles se font sans le modèle : plusieurs lignes de code, et l'absence du nom de la fonction. Le modèle juge le reste.
+La variante `critique` ajoute à `tools` une relecture du brouillon avant l'assistant. Un brouillon est refusé s'il donne la correction, en code ou en mots, ou s'il ne suit pas le diagnostic. Trois contrôles se font sans le modèle : plusieurs lignes de code, une phrase qui dit quoi faire (« il faut », « devrait », « remplace »), et l'absence du nom de la fonction. Le modèle juge le reste.
 
 Un brouillon refusé est réécrit, au plus deux fois. S'il est encore refusé, l'assistant reçoit le dernier brouillon, marqué « résultat partiel », avec la raison du refus.
 

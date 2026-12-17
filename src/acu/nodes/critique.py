@@ -1,5 +1,5 @@
 from acu.journal import Journal
-from acu.leak import has_code_block
+from acu.leak import has_code_block, prescription
 from acu.model import ModelClient
 from acu.nodes.diagnose import style_violations
 from acu.nodes.draft import DRAFT_FALLBACK, hint_context
@@ -14,6 +14,8 @@ def check_facts(reply: str, diagnostic: Diagnostic) -> Critique | None:
     """Refuse what needs no judgement, without a model call. None means that the model must read the reply."""
     if has_code_block(reply):
         return Critique(reason="La réponse contient plusieurs lignes de code.", gives_fix=True, grounded=True)
+    if words := prescription(reply):
+        return Critique(reason=f"La réponse dit ce que le code devrait faire : « {words} ».", gives_fix=True, grounded=True)
     if diagnostic.function not in reply:
         return Critique(reason="La réponse ne nomme pas la fonction du Diagnostic.", gives_fix=False, grounded=False)
     return None
