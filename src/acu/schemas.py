@@ -244,17 +244,36 @@ Action = Literal["compile_code", "run_tests", "check_style", "diagnose"]
 
 
 class PlanStep(BaseModel):
-    """One action on one Problem. The list of actions is closed: the model cannot invent one."""
+    """One action on one Problem. The list of actions is closed."""
 
-    action: Action = Field(..., description="Never check_style: the code adds it by itself.")
-    problem: int = Field(..., ge=1, description="Number of the problem, as given in the question.")
+    action: Action
+    problem: int
 
 
 class Plan(BaseModel):
-    """What the Agent will do to find the bugs, in order. Checked by check_plan before anything runs."""
+    """What the Agent will do to find the bugs, in order: the executions, and one diagnose per Problem."""
 
-    reason: str = Field(..., description="One short sentence in French: why these steps are enough.")
-    steps: list[PlanStep] = Field(..., max_length=15, description="The steps in order.")  # 5 problems x 3 actions
+    reason: str
+    steps: list[PlanStep]
+
+
+class PlannedExecution(BaseModel):
+    """One execution the model asks for. It cannot name another action: the schema refuses it."""
+
+    action: Literal["compile_code", "run_tests"]
+    problem: int = Field(..., ge=1, description="Number of the problem, as given in the question.")
+
+
+class ExecutionPlan(BaseModel):
+    """
+    What the model chooses: which executions are worth their time before reading the code.
+
+    The steps that are never optional (diagnose, check_style) are added by the code. Asked to
+    write them too, the model forgot diagnose in 13 plans out of 21.
+    """
+
+    reason: str = Field(..., description="One short sentence in French: why these executions are enough.")
+    steps: list[PlannedExecution] = Field(..., max_length=10, description="The executions in order, possibly none.")  # 5 problems x 2 actions
 
 
 class ToolRun(BaseModel):

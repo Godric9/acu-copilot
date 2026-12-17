@@ -26,7 +26,7 @@ from test_tools import FakeSandbox
 MAILS = Path(__file__).parent.parent / "data" / "reouvertures"
 BUG = Diagnostic(**DIAGNOSTIC)
 FIRST = [REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT)]
-PLANNED = [REVIEW_OK, CLASSIFY_TRACE, plan("diagnose"), json.dumps(DIAGNOSTIC)]
+PLANNED = [REVIEW_OK, CLASSIFY_TRACE, plan(), json.dumps(DIAGNOSTIC)]
 HINT = "Que vaut l'indice au premier tour ?"
 
 

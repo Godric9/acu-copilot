@@ -3,7 +3,7 @@ from acu.model import ModelClient
 from acu.nodes.diagnose import make_diagnoser, problem_block
 from acu.nodes.investigate import Investigator
 from acu.prompts import load_prompt
-from acu.schemas import Plan, PlanStep, Problem, Ticket, ToolRun
+from acu.schemas import ExecutionPlan, Plan, PlanStep, Problem, Ticket, ToolRun
 from acu.state import TicketState
 from acu.style import is_style_test
 from acu.tools import SandboxError, ToolClient
@@ -16,12 +16,23 @@ def fixed_plan(numbers: list[int], actions: tuple[str, ...], reason: str) -> Pla
     return Plan(reason=reason, steps=[PlanStep(action=a, problem=n) for n in numbers for a in actions])
 
 
-def check_plan(plan: Plan, numbers: list[int]) -> list[str]:
+def with_diagnoses(plan: ExecutionPlan, numbers: list[int]) -> Plan:
+    """Add the diagnose step of every Problem, right after its last execution. The Problems that need none come first."""
+    last = {step.problem: i for i, step in enumerate(plan.steps)}
+    steps = [PlanStep(action="diagnose", problem=n) for n in numbers if n not in last]
+    for i, step in enumerate(plan.steps):
+        steps.append(PlanStep(action=step.action, problem=step.problem))
+        if last[step.problem] == i:
+            steps.append(PlanStep(action="diagnose", problem=step.problem))
+    return Plan(reason=plan.reason, steps=steps)
+
+
+def check_plan(plan: ExecutionPlan, numbers: list[int]) -> list[str]:
     """
     Return every reason to refuse the plan, precise enough for the model to fix it. Empty when the plan can run.
 
     The schema has already refused the actions out of the list. This checks what a schema cannot: known Problems,
-    no repeated step, and the order each action needs.
+    no repeated step, and a compilation before the tests.
     """
     errors = []
     done = set()
@@ -31,14 +42,9 @@ def check_plan(plan: Plan, numbers: list[int]) -> list[str]:
             errors.append(f"{label} : problème inconnu ou sans bug à chercher, choisis parmi {numbers}")
         elif (step.action, step.problem) in done:
             errors.append(f"{label} : déjà dans le plan")
-        elif step.action == "check_style":
-            errors.append(f"{label} : réservé aux tests de coding style, choisis une autre action")
-        elif ("diagnose", step.problem) in done:
-            errors.append(f"{label} : vient après diagnose, son résultat ne servirait pas")
         elif step.action == "run_tests" and ("compile_code", step.problem) not in done:
             errors.append(f"{label} : demande compile_code avant, pour le même problème")
         done.add((step.action, step.problem))
-    errors += [f"problème {n} : aucune étape diagnose" for n in numbers if ("diagnose", n) not in done]
     return errors
 
 
@@ -64,13 +70,13 @@ def make_plan_node(client: ModelClient, journal: Journal):
         for _ in range(MAX_PLANS):
             content = question + (f"\n\n<errors>\n{'\n'.join(errors)}\n</errors>" if errors else "")
             messages = [{"role": "system", "content": load_prompt("plan")}, {"role": "user", "content": content}]
-            result = client.call(messages, Plan, ticket.id, "plan", think=False)
+            result = client.call(messages, ExecutionPlan, ticket.id, "plan", think=False)
             if result.status != "ok":
                 journal.event("plan", "error", result.call_id, f"{result.status}, pas de plan du modèle")
                 break
             errors = check_plan(result.value, numbers)
             if not errors:
-                return result.value, result.call_id, refused
+                return with_diagnoses(result.value, numbers), result.call_id, refused
             refused += 1
             journal.event("plan", "retry", result.call_id, f"plan refusé, rien n'est exécuté : {' ; '.join(errors)}")
         journal.event("plan", "partial", None, "plan fixe à la place")

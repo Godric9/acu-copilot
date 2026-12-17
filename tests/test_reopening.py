@@ -123,7 +123,7 @@ def test_side_problem_treated_now(answered):
     assert SIDE_REPLY["message"] in (folder / "draft.md").read_text()
 
 
-@pytest.mark.parametrize("variant, look", [("critique", lambda n: ["done"]), ("planner", lambda n: [plan(("compile_code", n), ("diagnose", n))])])
+@pytest.mark.parametrize("variant, look", [("critique", lambda n: ["done"]), ("planner", lambda n: [plan(("compile_code", n))])])
 def test_treat_now_with_every_pattern(tmp_path, variant, look):
     """The steps of the side Problem run, those of the original one do not run again."""
     sandbox = FakeSandbox(COMPILED, COMPILED, COMPILED)

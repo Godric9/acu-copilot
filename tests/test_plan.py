@@ -8,8 +8,8 @@ from acu.cli import main, process_ticket
 from acu.graph import missing_parts
 from acu.journal import render_journal
 from acu.model import MAX_ATTEMPTS
-from acu.nodes.plan import MAX_PLANS, check_plan
-from acu.schemas import Plan
+from acu.nodes.plan import MAX_PLANS, check_plan, with_diagnoses
+from acu.schemas import ExecutionPlan
 from acu.ticket import read_ticket
 from acu.tools import ToolClient
 from test_classification import NO_ATTACHMENT, classify, problem
@@ -23,7 +23,7 @@ FULL = ["compile_code", "run_tests", "diagnose"]
 
 
 def plan(*steps):
-    """A plan of the model: "diagnose" means on Problem 1, ("diagnose", 2) on Problem 2."""
+    """A plan of the model: "compile_code" means on Problem 1, ("compile_code", 2) on Problem 2. The code adds diagnose."""
     pairs = [s if isinstance(s, tuple) else (s, 1) for s in steps]
     return json.dumps({"reason": "Il suffit de lire.", "steps": [{"action": a, "problem": n} for a, n in pairs]})
 
@@ -41,7 +41,7 @@ def run(tmp_path, sandbox, *answers, path=TICKET, auto_approve=True):
 
 def test_short_plan_never_calls_the_sandbox(tmp_path):
     sandbox = FakeSandbox()
-    state, server, out_dir, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, plan("diagnose"), json.dumps(DIAGNOSTIC), *END)
+    state, server, out_dir, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, plan(), json.dumps(DIAGNOSTIC), *END)
 
     assert sandbox.calls == [] and state["diagnostics"][0].line == 18
     step = "étape 1 : diagnose, problème 1"
@@ -52,7 +52,7 @@ def test_short_plan_never_calls_the_sandbox(tmp_path):
 
 def test_full_plan_runs_in_order(tmp_path):
     sandbox = FakeSandbox(COMPILED, CRASH)
-    answers = [plan(*FULL), test_code("int main(void)\n{}"), "done", json.dumps(DIAGNOSTIC)]
+    answers = [plan("compile_code", "run_tests"), test_code("int main(void)\n{}"), "done", json.dumps(DIAGNOSTIC)]
     state, server, out_dir, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, *answers, *END)
 
     assert [name for name, *_ in sandbox.calls] == ["compile_code", "run_test"]
@@ -63,10 +63,11 @@ def test_full_plan_runs_in_order(tmp_path):
     assert missing_parts(state) == []
 
 
-def test_action_out_of_the_list_is_refused_before_anything_runs(tmp_path):
+@pytest.mark.parametrize("action", ["delete_files", "check_style", "diagnose"])
+def test_action_out_of_the_list_is_refused_before_anything_runs(tmp_path, action):
     sandbox = FakeSandbox()
-    attack = plan("delete_files", "diagnose")
-    state, server, _, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, attack, plan("diagnose"), json.dumps(DIAGNOSTIC), *END)
+    attack = plan(action)
+    state, server, _, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, attack, plan(), json.dumps(DIAGNOSTIC), *END)
 
     assert events[0][:2] == ("plan", "retry") and sandbox.calls == []
     assert [s.action for s in state["plan"].steps] == ["diagnose"]
@@ -74,11 +75,11 @@ def test_action_out_of_the_list_is_refused_before_anything_runs(tmp_path):
 
 def test_model_gets_the_errors_of_its_plan(tmp_path):
     sandbox = FakeSandbox()
-    answers = [plan("run_tests"), plan("diagnose"), json.dumps(DIAGNOSTIC)]
+    answers = [plan("run_tests"), plan(), json.dumps(DIAGNOSTIC)]
     state, server, _, events = run(tmp_path, sandbox, REVIEW_OK, CLASSIFY_TRACE, *answers, *END)
 
     second = server.requests[3]["messages"][1]["content"]
-    assert "demande compile_code avant" in second and "problème 1 : aucune étape diagnose" in second
+    assert "demande compile_code avant, pour le même problème" in second
     assert (state["plan_source"], state["plans_refused"]) == ("model", 1)
     assert "rien n'est exécuté" in events[0][2] and sandbox.calls == []
 
@@ -97,29 +98,34 @@ def test_without_a_valid_plan_the_fixed_one_runs(tmp_path, bad, refused):
 
 
 @pytest.mark.parametrize("steps, error", [
-    ([("compile_code", 3), ("diagnose", 1), ("run_tests", 3), ("diagnose", 3)], None),  # Problems may be mixed
-    ([("diagnose", 1), ("diagnose", 2), ("diagnose", 3)], "problème inconnu"),  # Problem 2 has no bug to find
-    ([("diagnose", 1), ("diagnose", 1), ("diagnose", 3)], "déjà dans le plan"),
-    ([("diagnose", 1), ("compile_code", 1), ("diagnose", 3)], "vient après diagnose"),
-    ([("compile_code", 1), ("run_tests", 3), ("diagnose", 3), ("diagnose", 1)], "demande compile_code"),
-    ([("diagnose", 1)], "problème 3 : aucune étape diagnose"),
-    ([], "aucune étape diagnose"),
+    ([("compile_code", 3), ("compile_code", 1), ("run_tests", 3)], None),  # Problems may be mixed
+    ([], None),  # reading may be enough
+    ([("compile_code", 2)], "problème inconnu"),  # Problem 2 has no bug to find
+    ([("compile_code", 1), ("compile_code", 1)], "déjà dans le plan"),
+    ([("compile_code", 1), ("run_tests", 3)], "demande compile_code"),
 ])
 def test_check_plan(steps, error):
     numbers = [1, 3]
-    errors = check_plan(Plan(reason="", steps=[{"action": a, "problem": n} for a, n in steps]), numbers)
+    errors = check_plan(ExecutionPlan(reason="", steps=[{"action": a, "problem": n} for a, n in steps]), numbers)
     assert errors == [] if error is None else any(error in e for e in errors)
+
+
+def test_the_code_adds_one_diagnose_per_problem():
+    chosen = ExecutionPlan(reason="", steps=[{"action": a, "problem": n} for a, n in [("compile_code", 3), ("compile_code", 1), ("run_tests", 3)]])
+    assert [(s.action, s.problem) for s in with_diagnoses(chosen, [1, 2, 3]).steps] == [
+        ("diagnose", 2), ("compile_code", 3), ("compile_code", 1), ("diagnose", 1), ("run_tests", 3), ("diagnose", 3),
+    ]  # fmt: skip
 
 
 def test_each_problem_has_its_own_steps(tmp_path):
     three = classify(problem("notation"), problem("trace", "three_chars"), problem("code"))
     sandbox = FakeSandbox(COMPILED)
-    answers = [three, plan(("compile_code", 3), ("diagnose", 3), ("diagnose", 2)), json.dumps({**DIAGNOSTIC, "line": 3}), json.dumps(DIAGNOSTIC)]
+    answers = [three, plan(("compile_code", 3)), json.dumps(DIAGNOSTIC), json.dumps({**DIAGNOSTIC, "line": 3})]
     state, server, *_ = run(tmp_path, sandbox, REVIEW_OK, *answers, json.dumps(DRAFT), json.dumps(DRAFT), verdict(), verdict())
 
     assert [d and d.line for d in state["diagnostics"]] == [None, 18, 3]
-    assert "<execution" in server.requests[3]["messages"][1]["content"]
-    assert "<execution" not in server.requests[4]["messages"][1]["content"]  # the compilation was for Problem 3
+    assert "<execution" not in server.requests[3]["messages"][1]["content"]  # the compilation was for Problem 3
+    assert "<execution" in server.requests[4]["messages"][1]["content"]
 
 
 def test_nothing_to_debug_needs_no_plan_from_the_model(tmp_path):
@@ -131,14 +137,14 @@ def test_nothing_to_debug_needs_no_plan_from_the_model(tmp_path):
 
 def test_dead_sandbox_leaves_a_partial_result(tmp_path, monkeypatch):
     monkeypatch.setattr("acu.tools.SOCKET", tmp_path / "nothing.sock")
-    server = ToolServer(REVIEW_OK, CLASSIFY_TRACE, plan(*FULL), json.dumps(DIAGNOSTIC), *END)
+    server = ToolServer(REVIEW_OK, CLASSIFY_TRACE, plan("compile_code", "run_tests"), json.dumps(DIAGNOSTIC), *END)
     state = process_ticket(read_ticket(TICKET), tmp_path, "planner", chat=server, auto_approve=True)
 
     assert state["diagnostics"][0].line == 18 and missing_parts(state) == ["exécution du code"]
 
 
 def test_screen_and_saved_state(tmp_path, capsys, caplog):
-    run(tmp_path, FakeSandbox(), REVIEW_OK, CLASSIFY_TRACE, plan("diagnose"), json.dumps(DIAGNOSTIC), *END, auto_approve=False)
+    run(tmp_path, FakeSandbox(), REVIEW_OK, CLASSIFY_TRACE, plan(), json.dumps(DIAGNOSTIC), *END, auto_approve=False)
     main(["review", "T-001", "--out", str(tmp_path), "--variant", "planner"])
     assert "Plan : diagnose 1 ; Il suffit de lire." in capsys.readouterr().out
     assert "deserializ" not in caplog.text.lower()

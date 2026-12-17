@@ -59,15 +59,15 @@ def test_base_asks_the_model(tmp_path):
 
 def test_planner_chooses_only_for_the_other_problems(tmp_path):
     two = classify(problem("trace", "coding_style"), problem("code"))
-    forbidden = {"reason": "Style.", "steps": [{"action": "check_style", "problem": 2}, {"action": "diagnose", "problem": 2}]}
-    plan = {"reason": "Lire suffit.", "steps": [{"action": "diagnose", "problem": 2}]}
+    forbidden = {"reason": "Style.", "steps": [{"action": "check_style", "problem": 2}]}
+    plan = {"reason": "Lire suffit.", "steps": []}
     diagnostic = {**DIAGNOSTIC, "file": "shelf.c", "function": "count_fitting"}
     answers = [json.dumps(forbidden), json.dumps(plan), json.dumps(diagnostic)]
     reply = json.dumps({"message": "Dans count_fitting, que vaut i ?"})
     state, journal = run(tmp_path, "planner", REVIEW_OK, two, *answers, reply, verdict())
 
     assert [(s.action, s.problem) for s in state["plan"].steps] == [("check_style", 1), ("diagnose", 1), ("diagnose", 2)]
-    assert "réservé aux tests de coding style" in journal
+    assert "Planification | nouvel essai" in journal  # the schema refuses check_style
     assert [c is None for c in state["critiques"]] == [True, False]
 
 

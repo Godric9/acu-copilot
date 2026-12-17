@@ -189,7 +189,7 @@ def test_results_count_the_revisions(tmp_path, folder):
 
 
 def test_results_show_the_plan(tmp_path, folder):
-    plan = json.dumps({"reason": "Lire suffit.", "steps": [{"action": "diagnose", "problem": 1}]})
+    plan = json.dumps({"reason": "Lire suffit.", "steps": []})
     accepted = json.dumps({"reason": "Rien à redire.", "gives_fix": False, "grounded": True})
     cases = load_cases(folder)
     server = FakeServer(*TRACE_OK[:2], plan, *TRACE_OK[2:], accepted, *NOTATION_OK)
