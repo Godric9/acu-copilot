@@ -135,6 +135,17 @@ docker compose run --rm app campaign data/reouvertures --runs 1 --out runs/reouv
 
 Dans une annotation, `"side": true` marque un problème annexe : il est réussi quand il est signalé comme tel.
 
+## Page web
+
+La page fait la même chose que `process` et `review`, pour un ticket à la fois : elle montre le mail, le code avec la ligne du diagnostic, le journal en direct, puis le brouillon à valider, modifier ou rejeter. L'onglet « Résultats » affiche les figures d'une campagne.
+
+```bash
+docker compose --profile web up --build web       # avec Docker
+uv run --group web streamlit run demo.py          # sans Docker, variante base seulement
+```
+
+Elle s'ouvre sur <http://localhost:8501>, accessible depuis cette machine seulement. Ses sorties vont dans `runs/demo/`, à part des campagnes. « Traiter à nouveau » efface les sorties précédentes du ticket.
+
 ## Quand le modèle échoue
 
 Un appel échoue s'il dépasse 300 secondes (`ACU_TIMEOUT_S`), si le serveur renvoie une erreur ou si la réponse ne respecte pas le format attendu. Chaque étape a droit à trois essais : deux avec `qwen3:8b`, puis un avec `llama3.2`. Chaque essai a sa ligne dans `costs.csv` (`attempt=2` et `attempt=3` dans `notes`) et dans le journal.
