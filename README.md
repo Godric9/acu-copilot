@@ -70,7 +70,15 @@ Le code s'exécute dans le conteneur `sandbox`, un serveur MCP à deux outils : 
 
 Le modèle ne peut appeler que les outils de cette liste, et l'application fournit elle-même les fichiers de l'élève. Un problème de format ne lance rien. Le journal montre chaque appel et son résultat. Si la sandbox ne répond pas, `process` continue avec la lecture seule et marque le résultat « partiel » ; une campagne s'arrête.
 
-`--variant` accepte `base` ou `tools`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. La variante `tools` a besoin de Docker ; `base` marche aussi avec `uv run acu`.
+`--variant` accepte `base`, `tools` ou `critique`, avec un suffixe libre pour comparer deux essais : `tools-prompt2`. `tools` et `critique` ont besoin de Docker ; `base` marche aussi avec `uv run acu`.
+
+## Relire le brouillon
+
+La variante `critique` ajoute à `tools` une relecture du brouillon avant l'assistant. Un brouillon est refusé s'il donne la correction, en code ou en mots, ou s'il ne suit pas le diagnostic. Deux contrôles se font sans le modèle : plusieurs lignes de code, et l'absence du nom de la fonction. Le modèle juge le reste.
+
+Un brouillon refusé est réécrit, au plus deux fois. S'il est encore refusé, l'assistant reçoit le dernier brouillon, marqué « résultat partiel », avec la raison du refus.
+
+La campagne mesure à part, sans modèle et pour toutes les variantes, les brouillons qui donnent la correction : une ligne de `fix`, ou un bloc de C de plus d'une ligne. Une correction donnée en mots n'est pas comptée. Dans `results.csv`, `revisions` compte les réécritures et `refused` les réponses encore refusées à la fin.
 
 ## Quand le modèle échoue
 
@@ -85,7 +93,7 @@ Les sorties vont dans `runs/<variante>/run<n>/<id du ticket>/` :
 | Fichier | Contenu |
 |---|---|
 | `netiquette_review.json` | les règles de nétiquette floues (objet, politesse, ton) que l'assistant doit relire ; jamais un rejet |
-| `problems.json` | les problèmes du ticket avec leur catégorie (`code`, `trace`, `notation`, `out_of_scope`) et, pour chaque problème à déboguer, le diagnostic : fichier, fonction, ligne, type du bug et explication |
+| `problems.json` | les problèmes du ticket avec leur catégorie (`code`, `trace`, `notation`, `out_of_scope`) et, pour chaque problème à déboguer, le diagnostic (fichier, fonction, ligne, type du bug et explication) et le verdict de la critique |
 | `proposal.md` | le brouillon proposé par l'agent, en attente de validation |
 | `decision.json` | la décision de l'assistant, avec son commentaire |
 | `draft.md` | la réponse finale, écrite seulement après validation ou modification |
