@@ -40,6 +40,7 @@ FIGURES = {
     "boxplots": "Tokens et calcul par Ticket et par agent",
     "histogrammes": "Durée des appels au modèle par agent",
 }
+LOWER_IS_BETTER = {"leak_rate", "tokens_per_ticket", "compute_s_per_ticket"}
 COMPARED = ("success_rate", "category_rate", "location_rate", "leak_rate", "tokens_per_ticket", "compute_s_per_ticket")
 CHECKS = {"category": "Catégorie", "test": "Test échoué nommé", "located": "Bug localisé", "error_type": "Type de bug"}
 SPEEDS = (1, 2, 5, 10, 20, 50, 100, 200)  # a replay lasts about 12 seconds
@@ -565,6 +566,28 @@ def view_of(state: str, reopened: bool) -> str:
     return "a_valider" if state == "waiting" else "a_traiter"
 
 
+def avatar_html(name: str) -> str:
+    """The initials of a sender, in the tint of the human: the name follows, so a screen reader skips them."""
+    initials = "".join(word[0] for word in name.split()[:2]).upper() or "?"
+    return f'<span class="avatar" aria-hidden="true">{escape(initials)}</span>'
+
+
+EMPTY = {  # what an empty view means, and where to go next
+    "a_traiter": ("Boîte à jour", "Aucun nouveau Ticket : l'agent a déjà pris en charge tout ce qui est arrivé.", "a_valider"),
+    "a_valider": ("Aucun Brouillon en attente", "Chaque réponse préparée par l'agent a reçu une décision.", "traites"),
+    "reouverts": ("Aucune Réouverture", "Aucun élève n'a rouvert de Ticket.", "a_traiter"),
+    "traites": ("Rien de traité pour l'instant", "Les Tickets validés ou rejetés arrivent ici.", "a_traiter"),
+}
+
+
+def empty_html(view: str, counts: dict[str, int], agent: str) -> str:
+    """An empty view says it is done, and points to the next view that has Tickets."""
+    title, text, nearby = EMPTY[view]
+    mark = icon("ok") if view != "traites" else ""
+    go = f'<a href="{link("tickets", agent=agent, vue=nearby)}">{VIEWS[nearby]} ({counts[nearby]})</a>' if counts.get(nearby) else ""
+    return f'<div class="empty">{mark}<p><b>{title}</b><span>{text}</span></p>{go}</div>'
+
+
 def inbox_page(agent: str, view: str, rows: list[dict]) -> str:
     """
     The inbox of the Assistant: the Tickets just received, by what they wait for, for one Agent.
@@ -590,11 +613,11 @@ def inbox_page(agent: str, view: str, rows: list[dict]) -> str:
             act = f'<a class="state {state}" href="{link(*address, agent=agent)}">{SITUATIONS.get(state, state)}</a>'
         items.append(
             f'<li class="mail {state}"><a class="open" href="{link(*address, agent=agent)}"><b>{escape(row["id"])}</b>'
-            f'<span class="from">{escape(row["sender"].split("<")[0].strip() or row["sender"])}</span><span class="subject">{origin}{subject_html(row["subject"])}</span>'
+            f'<span class="from">{avatar_html(name := row["sender"].split("<")[0].strip() or row["sender"])}{escape(name)}</span><span class="subject">{origin}{subject_html(row["subject"])}</span>'
             f'<small>{escape(", ".join(row["files"]) or "sans pièce jointe")}</small></a><div class="act">{act}</div></li>'
         )
-    empty = {"a_traiter": "Aucun nouveau Ticket", "a_valider": "Aucun Brouillon à valider", "reouverts": "Aucune Réouverture en attente", "traites": "Aucun Ticket traité"}
-    listing = f'<ul class="tickets mails">{"".join(items)}</ul>' if items else f'<p class="empty">{empty[view]}</p>'
+    keys = '<p class="keys"><kbd>J</kbd> <kbd>K</kbd> pour parcourir, <kbd>↵</kbd> pour ouvrir</p>'
+    listing = f'<ul class="tickets mails" data-rows>{"".join(items)}</ul>{keys}' if items else empty_html(view, counts, agent)
     body = (
         '<div class="head"><div><h1>Boîte de réception</h1><p class="lead">Les Tickets reçus. L\'agent les traite, un Assistant valide chaque réponse.</p></div></div>'
         f'<div class="filters"><nav class="choice views" aria-label="Tickets par état">{tabs}</nav>'
@@ -618,15 +641,19 @@ def metrics_html(metrics: dict) -> str:
     rows = []
     for key in COMPARED:
         label, factor, unit = METRICS[key]
+        digits = 1 if unit == "%" else 0
+        shown = [round(m[key]["mean"] * factor, digits) for m in metrics.values() if (m.get(key) or {}).get("mean") is not None]
+        best = (min if key in LOWER_IS_BETTER else max)(shown) if len(set(shown)) > 1 else None  # no winner when all agree
         cells = []
         for values in metrics.values():
             value, spread = (values.get(key) or {}).get("mean"), (values.get(key) or {}).get("std")
             if value is None:  # no meaning here, or a campaign older than this metric
                 cells.append("<td>non mesuré</td>")
                 continue
-            digits = 1 if unit == "%" else 0
             small = f"<small> ± {spread * factor:.{digits}f}</small>" if spread is not None else ""
-            cells.append(f"<td>{value * factor:.{digits}f}{small}{f' {unit}' if unit else ''}</td>".replace(".", ","))
+            top = round(value * factor, digits) == best
+            number = f"{value * factor:.{digits}f}{small}{f' {unit}' if unit else ''}".replace(".", ",")
+            cells.append(f'<td class="best">{number}<span class="said-only">, meilleure valeur</span></td>' if top else f"<td>{number}</td>")
         rows.append(f'<tr><th scope="row">{label}</th>{"".join(cells)}</tr>')
     return f'<div class="scroll"><table class="metrics"><tr><td></td>{head}</tr>{"".join(rows)}</table></div>'
 

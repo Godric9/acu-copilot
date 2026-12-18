@@ -385,3 +385,21 @@ def test_a_mail_cut_by_the_mail_client_reads_as_paragraphs():
         "Salut,\n\nmon index_of_max est juste, alors que les tests sont rouges. Donc le souci vient des tests.\n\n"
         "- peak_first\n- peak_last\n    int i = 0;\n    return i;\n-- \nXavier Login"
     )
+
+
+def test_an_empty_view_says_it_is_done_and_points_to_the_next_one():
+    rows = [{"set": "exemples", "id": "T-001", "subject": "[A] x", "sender": "Xavier Login <x@y>", "files": [], "state": "waiting", "original": "", "view": "a_valider"}]
+    html = pages.inbox_page("planner", "a_traiter", rows)
+    assert "Boîte à jour" in html and "vue=a_valider" in html and "À valider (1)" in html
+    assert 'class="avatar" aria-hidden="true">XL<' in pages.inbox_page("planner", "a_valider", rows)
+
+
+def test_the_variants_table_marks_the_best_value_of_each_row():
+    def variant(success, tokens):
+        return {"success_rate": {"mean": success, "std": 0.0}, "leak_rate": {"mean": 0.0, "std": 0.0}, "tokens_per_ticket": {"mean": tokens, "std": 0.0}}
+
+    html = pages.metrics_html({"base": variant(0.6, 5000), "tools": variant(0.9, 7000)})
+    rows = {row.split("</th>")[0].split(">")[-1]: row for row in html.split("<tr>")[2:]}
+    assert rows["Taux de succès"].index('class="best"') > rows["Taux de succès"].index("60,0")
+    assert '<td class="best">5000' in rows["Tokens par Ticket"]
+    assert "best" not in rows["Brouillons qui donnent la correction"]  # all equal: no winner
