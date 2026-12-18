@@ -12,7 +12,10 @@ function duration(seconds) {
 // Color the graph as it was at this moment.
 function draw(moment) {
   for (const node of document.querySelectorAll("[data-node]")) node.dataset.state = moment.nodes[node.dataset.node];
-  for (const edge of document.querySelectorAll("[data-edge]")) edge.classList.toggle("walked", moment.walked.includes(edge.dataset.edge));
+  for (const edge of document.querySelectorAll("[data-edge]")) {
+    edge.classList.toggle("walked", moment.walked.includes(edge.dataset.edge));
+    edge.dataset.to = moment.nodes[edge.dataset.edge.split("-")[1]]; // a walked edge takes the color of where it leads
+  }
 }
 
 // --- the Agent at work ---
@@ -25,6 +28,8 @@ function follow(panel) {
     if (!moment) return;
     if (moment.waiting) doing.textContent = "En attente : un autre Ticket est en cours de traitement";
     else doing.textContent = `${moment.doing || "L'agent travaille"}, depuis ${duration((Date.now() - began) / 1000)}`;
+    const clock = $(".steps .running .clock");
+    if (clock) clock.textContent = duration((Date.now() - began) / 1000);
   }
   source.onmessage = (message) => {
     moment = JSON.parse(message.data);
@@ -40,7 +45,7 @@ function follow(panel) {
     shown = moment.doing;
     tick();
   };
-  source.addEventListener("done", () => { source.close(); location.reload(); });
+  source.addEventListener("done", () => { source.close(); sessionStorage.setItem("type-draft", location.pathname); location.reload(); });
   setInterval(tick, 1000);
 }
 
@@ -156,9 +161,13 @@ function replay(panel) {
     slider.setAttribute("aria-valuetext", `${duration(time)}, ${moment.said}`);
     draw(moment);
     said.textContent = !last && moment.doing ? `${moment.doing}…` : moment.said;
-    rows.forEach((row, i) => row.classList.toggle("off", i >= moment.count));
+    rows.forEach((row, i) => { row.classList.toggle("off", i >= moment.count); row.classList.toggle("now", !last && i === moment.count - 1); });
     replayPlan(moment.count, last);
-    for (const part of found) part.classList.toggle("later", !last && !DONE.includes(moment.nodes[part.dataset.after] || "ok"));
+    for (const part of found) {
+      const later = !last && !DONE.includes(moment.nodes[part.dataset.after] || "ok");
+      if (playing !== null && part.classList.contains("later") && !later) for (const letter of part.querySelectorAll(".letter")) typeOut(letter);
+      part.classList.toggle("later", later);
+    }
   }
   function stop() {
     cancelAnimationFrame(playing);
@@ -198,6 +207,18 @@ function replay(panel) {
     });
   }
   slider.addEventListener("input", () => { if (playing !== null) stop(); show(Number(slider.value)); if (playing === null) stop(); });
+}
+
+// The Draft writes itself when it appears: text in a page, or the value of the field the Assistant edits.
+function typeOut(target, seconds = 2.4) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const field = "value" in target, text = field ? target.value : target.textContent, began = performance.now();
+  requestAnimationFrame(function step(now) {
+    const shown = Math.min(text.length, Math.ceil(text.length * (now - began) / (seconds * 1000)));
+    if (field) target.value = text.slice(0, shown); else target.textContent = text.slice(0, shown);
+    if (shown < text.length) requestAnimationFrame(step);
+    else target.dispatchEvent(new Event("input"));
+  });
 }
 
 // --- the list, the Draft, the keyboard ---
@@ -273,10 +294,12 @@ function contents(toc) {
 
 function watchDraft(text) {
   const button = text.form.querySelector("button.main");
-  const name = () => { button.textContent = text.value.trim() === text.dataset.proposal.trim() ? "Valider la réponse" : "Valider ma version"; };
+  const label = button.querySelector(".label");
+  const name = () => { label.textContent = text.value.trim() === text.dataset.proposal.trim() ? "Valider la réponse" : "Valider ma version"; };
   text.addEventListener("input", name);
   text.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); button.click(); } });
   name();
+  if (sessionStorage.getItem("type-draft") === location.pathname) { sessionStorage.removeItem("type-draft"); typeOut(text); }
 }
 
 document.addEventListener("keydown", (e) => {
@@ -295,8 +318,38 @@ document.addEventListener("click", async (e) => {
   setTimeout(() => { button.textContent = "Copier"; }, 1600);
 });
 
+// Validating sends after five seconds: until then, the toast takes it back. A second Ctrl + Enter or click sends at once.
+let pending = null;
+document.addEventListener("submit", (e) => {
+  const button = e.submitter;
+  if (!button || button.value !== "send" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  e.preventDefault();
+  if (pending) { pending.send(); return; }
+  const form = e.target, toast = document.createElement("div"), undo = document.createElement("button");
+  toast.className = "toast undoable";
+  toast.setAttribute("role", "status");
+  undo.type = "button";
+  undo.textContent = "Annuler";
+  toast.append(Object.assign(document.createElement("span"), { textContent: "Réponse validée, envoi dans 5 s" }), undo, Object.assign(document.createElement("i"), { className: "fuse" }));
+  document.body.append(toast);
+  undo.focus();
+  const end = () => { clearTimeout(timer); pending = null; toast.remove(); };
+  pending = {
+    send() {
+      end();
+      form.append(Object.assign(document.createElement("input"), { type: "hidden", name: button.name, value: button.value })); // submit() leaves the button out
+      form.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      form.submit();
+    },
+    cancel() { end(); button.focus(); },
+  };
+  const timer = setTimeout(() => pending.send(), 5000);
+  undo.addEventListener("click", () => pending?.cancel());
+  toast.addEventListener("keydown", (k) => { if (k.key === "Escape") pending?.cancel(); });
+}, true);
+
 // A second click must not send the form twice.
-document.addEventListener("submit", (e) => setTimeout(() => e.target.querySelectorAll("button").forEach((b) => { b.disabled = true; })));
+document.addEventListener("submit", (e) => { if (!e.defaultPrevented) setTimeout(() => e.target.querySelectorAll("button").forEach((b) => { b.disabled = true; })); });
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
 // Just after a Decision: the next Ticket is one key away, and a reload does not announce it again.

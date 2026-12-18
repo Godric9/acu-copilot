@@ -290,7 +290,7 @@ class Site:
                 revisions(folder) if state in ("waiting", "decided") else [], following, "fait" in request.query_params,
             )  # fmt: skip
             + "</div>"
-            + (pages.journal_html(events, self.cost(folder, events), state in ("rejected", "stopped")) if state != "new" else "")
+            + (pages.journal_html(events, self.cost(folder, events), state in ("rejected", "stopped", "running"), now["doing"] if state == "running" else "") if state != "new" else "")
         )
         inbox = pages.inbox_html(name, self.rows(paths), path.stem, agent)
         return HTMLResponse(pages.layout(path.stem, body, "Tickets", inbox), status_code=422 if error else 200)
@@ -358,7 +358,8 @@ class Site:
                 if (waiting, len(events), active) != shown:
                     shown = (waiting, len(events), active)
                     since = (datetime.now(timezone.utc) - datetime.fromisoformat(events[-1]["timestamp"])).total_seconds() if events else 0
-                    now = {**moment(events, agent, active), "waiting": waiting, "since": since, "steps": pages.steps_html(events)}
+                    now = {**moment(events, agent, active), "waiting": waiting, "since": since}
+                    now["steps"] = pages.steps_html(events, "" if waiting else now["doing"])
                     now["details"] = pages.details_html(events, agent, self.calls(), now["nodes"])
                     now["plan"] = pages.plan_html(events, not waiting)
                     yield f"data: {json.dumps(now)}\n\n"

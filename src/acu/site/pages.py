@@ -245,10 +245,20 @@ def step_row(e: dict, time: str, facts: str = "") -> str:
 SHORT = {"model": "modèle", "code": "code", "human": "Assistant"}
 
 
-def steps_html(events: list[dict]) -> str:
-    """One card per event, with the time since the first one: the Journal is in UTC, not in local time."""
+def steps_html(events: list[dict], doing: str = "") -> str:
+    """
+    One card per event, with the time since the first one: the Journal is in UTC, not in local time.
+
+    While the Agent works, <doing> names the step that runs: it gets an open card at the end, and the browser counts its time.
+    """
     times = [datetime.fromisoformat(e["timestamp"]) for e in events]
-    return f'<ol class="steps">{"".join(step_row(e, duration((time - times[0]).total_seconds())) for e, time in zip(events, times))}</ol>'
+    rows = "".join(step_row(e, duration((time - times[0]).total_seconds())) for e, time in zip(events, times))
+    if doing:
+        rows += (
+            f'<li class="running"><span class="rail"><i class="spin" aria-hidden="true"></i></span><div class="card">'
+            f'<p><b>{escape(doing)}</b><em class="kind">en cours</em><time class="clock">0 s</time></p><span class="thinking">L\'agent travaille</span></div></li>'
+        )
+    return f'<ol class="steps{" live" if doing else ""}">{rows}</ol>'
 
 
 # --- the plan of the Agent, as a list of tasks ------------------------------
@@ -407,9 +417,9 @@ def decision_html(action: str, proposal: str, records: list[ProblemRecord], type
     return (
         f'<form class="decision" method="post" action="{action}" data-after="draft"><label for="message">Brouillon, modifiable avant l\'envoi</label>'
         f'<textarea id="message" name="message" rows="7" data-proposal="{escape(proposal)}">\n{escape(proposal if typed is None else typed)}</textarea>'
-        f'<div class="buttons"><button class="main" name="action" value="send">Valider la réponse</button>{side}</div>'
+        f'<div class="buttons"><button class="main" name="action" value="send"><span class="label">Valider la réponse</span><kbd>Ctrl ↵</kbd></button>{side}</div>'
         '<p class="keys"><kbd>Ctrl</kbd> ou <kbd>⌘</kbd> + <kbd>Entrée</kbd> valide, <kbd>R</kbd> rejette</p></form>'
-        f'<details class="reject" data-after="draft"{" open" if rejecting else ""}><summary>Rejeter la réponse</summary><form method="post" action="{action}">'
+        f'<details class="reject" data-after="draft"{" open" if rejecting else ""}><summary>Rejeter la réponse <kbd>R</kbd></summary><form method="post" action="{action}">'
         '<label for="comment">Raison du rejet</label><input id="comment" name="comment" required autocomplete="off">'
         '<button name="action" value="reject">Rejeter</button></form></details>'
     )
@@ -456,9 +466,14 @@ def work_html(
     return f'<section class="work"><h2>Ce que l\'agent a fait</h2>{"".join(parts)}</section>'
 
 
-def journal_html(events: list[dict], cost: str, opened: bool) -> str:
-    """The Journal. While the Agent works, the browser fills the same list."""
-    return f'<details class="journal"{" open" if opened else ""}><summary>Journal de traitement</summary><div id="steps">{steps_html(events)}</div><p class="meta">{escape(cost)}</p></details>'
+def journal_html(events: list[dict], cost: str, opened: bool, doing: str = "") -> str:
+    """The Journal. While the Agent works, the browser fills the same list; closed, its title says how long it took."""
+    took = (datetime.fromisoformat(events[-1]["timestamp"]) - datetime.fromisoformat(events[0]["timestamp"])).total_seconds() if events else 0
+    folded = f'<span class="folded">{len(events)} étape{"s" if len(events) > 1 else ""}, {duration(took)}</span>' if events and not doing else ""
+    return (
+        f'<details class="journal"{" open" if opened else ""}><summary>Journal de traitement{folded}</summary>'
+        f'<div id="steps">{steps_html(events, doing)}</div><p class="meta">{escape(cost)}</p></details>'
+    )
 
 
 # --- pages -----------------------------------------------------------------

@@ -119,7 +119,7 @@ def places(configuration: str) -> dict[str, tuple[float, float]]:
     return {n: (WIDTH / 2 + 2 + column * STEP, ROWS[row]) for n, (column, row) in cells.items()}
 
 
-def edge_svg(source: str, target: str, at: dict[str, tuple[float, float]], walked: bool) -> str:
+def edge_svg(source: str, target: str, at: dict[str, tuple[float, float]], walked: bool, to: str = "todo") -> str:
     """
     In a row: a straight line to the next node, an arc above to skip nodes, an arc below to come back.
     Between the rows: a curve from the bottom of one node to the top of the other.
@@ -145,7 +145,7 @@ def edge_svg(source: str, target: str, at: dict[str, tuple[float, float]], walke
             line, head = f"M{a - 20} {bottom}C{a - 32} {bottom + fall} {b + 32} {bottom + fall} {b + 20} {bottom + 7}", (b + 20, bottom, -90)
     hx, hy, turn = head
     return (
-        f'<g class="edge{" walked" if walked else ""}" data-edge="{source}-{target}"><path class="line" d="{line}"/>'
+        f'<g class="edge{" walked" if walked else ""}" data-edge="{source}-{target}" data-to="{to}"><path class="line" d="{line}"/>'
         f'<path class="head" d="M0 0L-8 -4.5L-8 4.5Z" transform="translate({hx} {hy}) rotate({turn})"/></g>'
     )
 
@@ -159,7 +159,7 @@ def graph_svg(configuration: str, now: dict, reopened: bool, choosable: bool = T
     nodes, edges = shape(configuration)
     at = places(configuration)
     drawn = [(a, b) for a, b in edges if reopened or a != "validate" or b == "write"]
-    parts = [edge_svg(a, b, at, f"{a}-{b}" in now["walked"]) for a, b in drawn]
+    parts = [edge_svg(a, b, at, f"{a}-{b}" in now["walked"], now["nodes"][b]) for a, b in drawn]  # the state it leads to colors a walked edge
     for node in nodes:
         kind = "code" if node in CODE else "human" if node == "validate" else "model"
         button = f' role="button" tabindex="0" aria-controls="etape-{node}" aria-expanded="false" aria-label="{escape(LABELS[node])}"'
