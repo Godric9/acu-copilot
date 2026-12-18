@@ -207,11 +207,33 @@ class Site:
         return HTMLResponse(pages.home_page())
 
     def tickets(self, request: Request) -> Response:
+        """The inbox of the Assistant. With ?jeu=, the plain list of one set, as the report links to it."""
         sets = self.sets()
-        current = request.query_params.get("jeu", next(iter(sets), ""))
-        if current not in sets:
+        if "jeu" in request.query_params:
+            current = request.query_params["jeu"]
+            if current not in sets:
+                raise HTTPException(404)
+            return HTMLResponse(pages.tickets_page(list(sets), current, self.rows(sets[current])))
+        agent, view = request.query_params.get("agent", pages.DEFAULT_AGENT), request.query_params.get("vue", "a_traiter")
+        if agent not in pages.AGENTS or view not in pages.VIEWS:
             raise HTTPException(404)
-        return HTMLResponse(pages.tickets_page(list(sets), current, self.rows(sets[current])))
+        return HTMLResponse(pages.inbox_page(agent, view, self.inbox(sets, agent)))
+
+    def inbox(self, sets: dict[str, dict[str, Path]], agent: str) -> list[dict]:
+        """The Tickets of the demo sets, once each: a Ticket id names one output folder."""
+        rows, seen = [], set()
+        for name in pages.INBOX:
+            for ticket_id, path in sets.get(name, {}).items():
+                if ticket_id in seen:
+                    continue
+                seen.add(ticket_id)
+                ticket, state, original = ticket_at(path), self.state(TicketFolder.at(self.out, agent, 1, ticket_id)), original_id(ticket_id)
+                files = [*ticket.code_files, *(["trace"] if ticket.trace else [])]
+                rows.append({
+                    "set": name, "id": ticket_id, "subject": ticket.subject, "sender": ticket.sender, "files": files,
+                    "state": state, "original": original, "view": pages.view_of(state, bool(original)),
+                })  # fmt: skip
+        return rows
 
     def rows(self, paths: dict[str, Path]) -> list[dict]:
         """The Tickets of a set, with the state of each Agent that processed them."""
@@ -256,8 +278,10 @@ class Site:
             f"{'Traiter à nouveau' if again else 'Traiter le Ticket'}</button></form>"
         )
         before, following = (pages.link("tickets", name, n, agent=agent) if n else None for n in neighbors(list(paths), path.stem))
+        inbox = [("Boîte de réception", f"/tickets?agent={agent}")] if name in pages.INBOX else [("Tickets", "/tickets"), (pages.SETS[name], f"/tickets?jeu={name}")]
+        crumbs = [*inbox, (path.stem, "")]
         body = (
-            pages.head_html([("Tickets", "/tickets"), (pages.SETS[name], f"/tickets?jeu={name}"), (path.stem, "")], ticket.subject, f"{path.stem}, de {ticket.sender}", before, following)
+            pages.head_html(crumbs, ticket.subject, f"{path.stem}, de {ticket.sender}", before, following)
             + warning
             + pages.agent_html(agent, now, controls, below, bool(original), pages.details_html(events, agent, self.calls(), now["nodes"]), pages.plan_html(events, state == "running"))
             + f'<div class="split">{pages.sent_html(ticket, contents.problems, agent, earlier=ticket != sent)}'
@@ -284,6 +308,8 @@ class Site:
     def process(self, request: Request) -> Response:
         name, _, path, agent, folder = self.asked(request)
         self.start(folder, process_ticket, ticket_at(path), self.out, agent, chat=self.chat)
+        if request.query_params.get("depuis") == "boite":  # started from the inbox: stay there, the line follows the Agent
+            return RedirectResponse(f"/tickets?agent={agent}", 303)
         return self.back(name, path.stem, agent)
 
     def back(self, name: str, ticket_id: str, agent: str, decided: bool = False) -> Response:

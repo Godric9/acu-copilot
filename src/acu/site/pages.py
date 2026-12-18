@@ -512,6 +512,60 @@ def tickets_page(sets: list[str], current: str, rows: list[dict]) -> str:
     return layout("Tickets", body, "Tickets")
 
 
+INBOX = ("exemples", "reouvertures")  # the Tickets of the demo; the other sets are measured in the report
+VIEWS = {"a_traiter": "À traiter", "a_valider": "À valider", "reouverts": "Réouverts", "traites": "Traités"}
+DEFAULT_AGENT = "planner"
+
+
+def view_of(state: str, reopened: bool) -> str:
+    """Where a Ticket waits in the inbox: a Réouverture stays apart until it is answered."""
+    if state in ("decided", "rejected"):
+        return "traites"
+    if reopened:
+        return "reouverts"
+    return "a_valider" if state == "waiting" else "a_traiter"
+
+
+def inbox_page(agent: str, view: str, rows: list[dict]) -> str:
+    """
+    The inbox of the Assistant: the Tickets just received, by what they wait for, for one Agent.
+
+    A new Ticket is processed from here; a running one says what the Agent does; a click opens the Ticket.
+    """
+    counts = {name: sum(r["view"] == name for r in rows) for name in VIEWS}
+    tabs = "".join(
+        f'<a href="{link("tickets", agent=agent, vue=name)}"{" aria-current=true" if name == view else ""}>{label}'
+        f'<span class="count">{counts[name]}</span></a>' for name, label in VIEWS.items()
+    )
+    agents = "".join(f'<a href="{link("tickets", agent=name, vue=view)}"{" aria-current=true" if name == agent else ""}>{name}</a>' for name in AGENTS)
+    items = []
+    for row in (r for r in rows if r["view"] == view):
+        address = ("tickets", row["set"], row["id"])
+        tags, subject = split_subject(row["subject"])
+        chips = "".join(f'<span class="tag">{escape(t)}</span>' for t in re.findall(r"\[([^\]]*)\]", tags))
+        origin = f'<span class="tag reopened">Réouverture de {escape(row["original"])}</span>' if row["original"] else ""
+        state = row["state"]
+        if state in ("new", "stopped"):
+            act = f'<form method="post" action="{link(*address, "traiter", agent=agent, depuis="boite")}"><button class="main">Traiter</button></form>'
+        elif state == "running":
+            act = f'<p class="doing" data-live="{link(*address, "direct", agent=agent)}">L\'agent travaille</p>'
+        else:
+            act = f'<a class="state {state}" href="{link(*address, agent=agent)}">{SITUATIONS.get(state, state)}</a>'
+        items.append(
+            f'<li class="mail {state}"><a class="open" href="{link(*address, agent=agent)}"><b>{escape(row["id"])}</b>'
+            f'<span class="from">{escape(row["sender"].split("<")[0].strip() or row["sender"])}</span><span class="subject">{chips}{origin}{escape(subject)}</span>'
+            f'<small>{escape(", ".join(row["files"]) or "sans pièce jointe")}</small></a><div class="act">{act}</div></li>'
+        )
+    empty = {"a_traiter": "Aucun nouveau Ticket", "a_valider": "Aucun Brouillon à valider", "reouverts": "Aucune Réouverture en attente", "traites": "Aucun Ticket traité"}
+    listing = f'<ul class="tickets mails">{"".join(items)}</ul>' if items else f'<p class="empty">{empty[view]}</p>'
+    body = (
+        '<div class="head"><div><h1>Boîte de réception</h1><p class="lead">Les Tickets reçus. L\'agent les traite, un Assistant valide chaque réponse.</p></div></div>'
+        f'<div class="filters"><nav class="choice views" aria-label="Tickets par état">{tabs}</nav>'
+        f'<div class="choose"><nav class="choice" aria-label="Agent">{agents}</nav><p>{AGENTS[agent]}</p></div></div>{listing}'
+    )
+    return layout("Tickets", body, "Tickets")
+
+
 def home_page() -> str:
     """The first page: only the name, on characters that follow the mouse. A click anywhere opens the Tickets."""
     body = (

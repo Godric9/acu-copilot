@@ -62,10 +62,10 @@ def test_process_then_validate(tmp_path):
     assert "pas encore traité" in visitor.get(f"{T001}?agent=base")
     page = visitor.process()
     assert DRAFT["message"] in page and "my_strrev.c, ligne 18" in page and 'data-node="validate" data-state="active"' in page
-    assert "base : à valider" in visitor.get("/tickets")
+    assert "base : à valider" in visitor.get("/tickets?jeu=exemples")
     visitor.post(f"{T001}/decision", action="send", message=DRAFT["message"])
     assert json.loads(output(tmp_path, "decision.json").read_text())["action"] == "approve"
-    assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/tickets")
+    assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/tickets?jeu=exemples")
     done = visitor.client.post(f"{T001}/decision?agent=base", data={"action": "send", "message": "x"}, headers=HERE, follow_redirects=False)
     assert done.status_code == 422  # already decided
     page = visitor.get(f"{T001}?agent=base&fait=1")
@@ -349,3 +349,21 @@ def test_the_tickets_that_always_succeed_are_folded():
     assert 'data-col="1" class=easy' in text and "Montrer les 1 Tickets" in text and '<td class="fold"><span class="m3">1</span></td>' in text
     assert 'href="/resultats/runs/x/comparer/T-2?a=base&amp;b=tri&amp;lancer=1"' in text and 'data-says="base 0 sur 1 · tri 1 sur 1"' in text
 
+
+
+def test_the_inbox_sorts_the_demo_tickets_by_what_they_wait_for(tmp_path):
+    visitor = Visitor(tmp_path, *FIRST)
+    page = visitor.get("/tickets?agent=base")
+    assert "Boîte de réception" in page and 'action="/tickets/exemples/T-001/traiter?agent=base&depuis=boite"' in page
+    assert "T-001-R1" not in page  # a Réouverture waits in its own tab
+    assert "Réouverture de T-001" in visitor.get("/tickets?agent=base&vue=reouverts")
+    answer = visitor.client.post("/tickets/exemples/T-001/traiter?agent=base&depuis=boite", headers=HERE, follow_redirects=False)
+    assert answer.status_code == 303 and answer.headers["location"] == "/tickets?agent=base"
+    for job in visitor.app.state.site.jobs.values():
+        job.exception(timeout=20)
+    waiting = visitor.get("/tickets?agent=base&vue=a_valider")
+    assert "T-001" in waiting and "à valider" in waiting
+    assert "T-001" not in visitor.get("/tickets?agent=base").split('<ul class="tickets mails">')[-1].split("T-002")[0]
+    assert visitor.client.get("/tickets?agent=nobody").status_code == 404
+    page = visitor.get(f"{T001}?agent=base")
+    assert '<a href="/tickets?agent=base">Boîte de réception</a>' in page

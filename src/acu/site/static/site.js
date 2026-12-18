@@ -248,6 +248,16 @@ function marks(table) {
   });
 }
 
+// The inbox: a line whose Ticket is being processed says what the Agent does, and the page comes back when it is done.
+function followMail(line) {
+  const source = new EventSource(line.dataset.live);
+  source.onmessage = (message) => {
+    const moment = JSON.parse(message.data);
+    line.textContent = moment.waiting ? "En file d'attente" : `${moment.doing || "L'agent travaille"}…`;
+  };
+  source.addEventListener("done", () => { source.close(); location.reload(); });
+}
+
 function watchDraft(text) {
   const button = text.form.querySelector("button.main");
   const name = () => { button.textContent = text.value.trim() === text.dataset.proposal.trim() ? "Valider la réponse" : "Valider ma version"; };
@@ -291,3 +301,4 @@ if ($(".plan")) fillBar($(".plan"));
 const reopen = $(".graph [role=button]") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
 const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft], [".marks", marks]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));
+document.querySelectorAll(".mails [data-live]").forEach(followMail);
