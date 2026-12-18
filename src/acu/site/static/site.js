@@ -80,7 +80,8 @@ function choose() {
 // --- a past processing, played again ---
 
 function replay(panel) {
-  const moments = JSON.parse(panel.dataset.moments), speed = Number(panel.dataset.speed);
+  const moments = JSON.parse(panel.dataset.moments);
+  let speed = Number(panel.dataset.speed);
   const button = panel.querySelector(".play"), slider = panel.querySelector("input"), clock = panel.querySelector("output"), said = panel.querySelector(".said");
   const end = Number(slider.max), rows = document.querySelectorAll("#steps li"), found = document.querySelectorAll("[data-after]:not([data-after=''])");
   let playing = null;
@@ -111,6 +112,27 @@ function replay(panel) {
     });
   }
   button.addEventListener("click", () => (playing === null ? play() : stop()));
+  // One mark per step on the bar: a click goes back to that moment.
+  const ticks = panel.querySelector(".ticks"), placed = new Set();
+  for (const moment of moments.slice(1)) {
+    const share = end ? moment.at / end : 0, place = Math.round(share * 200);
+    if (placed.has(place)) continue;
+    placed.add(place);
+    const tick = document.createElement("span");
+    tick.title = moment.said;
+    tick.style.left = `calc(8px + (100% - 16px) * ${share})`;
+    tick.addEventListener("click", () => { if (playing !== null) stop(); show(moment.at); stop(); });
+    ticks.append(tick);
+  }
+  // The speed can change during the replay. The page always says which one runs.
+  for (const choice of panel.querySelectorAll("[data-speed]")) {
+    choice.addEventListener("click", () => {
+      speed = Number(choice.dataset.speed);
+      panel.querySelectorAll("[data-speed]").forEach((other) => other.setAttribute("aria-pressed", String(other === choice)));
+      panel.querySelector(".speed").textContent = `×${speed}`;
+      if (playing !== null) { stop(); play(); }
+    });
+  }
   slider.addEventListener("input", () => { if (playing !== null) stop(); show(Number(slider.value)); if (playing === null) stop(); });
 }
 

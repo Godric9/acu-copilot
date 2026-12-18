@@ -170,18 +170,24 @@ kbd { font: 500 13px/20px var(--mono); padding: 1px 6px; border: 1px solid var(-
 .doing { font-weight: 500; font-variant-numeric: tabular-nums; }
 .said { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player { display: grid; grid-template: "play time clock" auto ". said said" auto ". note note" auto / auto minmax(0, 1fr) 96px; align-items: center; gap: 4px 16px; }
-.player input { grid-area: time; }
+.player .track { grid-area: time; position: relative; }
+.ticks span { position: absolute; top: 26px; width: 9px; height: 14px; margin-left: -4px; cursor: pointer; }
+.ticks span::before { content: ""; display: block; width: 2px; height: 10px; margin: 0 auto; background: var(--edge); border-radius: 1px; }
+.ticks span:hover::before { background: var(--ink); }
 .player output { grid-area: clock; }
 .player output { text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
 .player .play { grid-area: play; min-width: 176px; }
 .player .said { grid-area: said; }
-.player .meta { grid-area: note; }
+.player .note { grid-area: note; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; }
+.speeds { display: flex; gap: 2px; padding: 2px; background: var(--hover); border-radius: 8px; }
+.speeds button { padding: 2px 10px; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 14px; line-height: 20px; }
+.speeds button[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
 input[type="range"] { width: 100%; height: 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 /* During a replay, what the Agent had not found yet. The place is kept, so that nothing jumps. */
 .later { visibility: hidden; }
 .line.later { visibility: visible; background: none !important; }
 .line.later i { color: var(--muted) !important; font-weight: 400 !important; }
-.line.later code { background-image: none !important; }
+.line.later code { background-size: 0 5px !important; }
 
 /* The mail on the left, the answer on the right */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
@@ -208,7 +214,7 @@ pre.sheet { margin: 0; font: 14px/22px var(--mono); white-space: pre-wrap; overf
 .listing .c-text { color: var(--literal); }
 .listing .bug { background: var(--red-wash); }
 .listing .line.bug i { color: var(--red); font-weight: 600; }
-.listing .line.bug code { background: url("pen.svg") no-repeat 0 100% / 100% 5px; }
+.listing .line.bug code { background: url("pen.svg") no-repeat 0 100% / 100% 5px; transition: background-size 700ms var(--ease); }
 .listing .truth { background: var(--accent-wash); }
 .listing .line.truth i { color: var(--accent); font-weight: 600; }
 .listing .note { min-width: 0; }

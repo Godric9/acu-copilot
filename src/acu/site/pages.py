@@ -261,12 +261,15 @@ def player_html(moments: list[dict]) -> str:
     """The controls that show a past processing again. It always says that it is a replay, and how fast."""
     total = moments[-1]["at"]
     speed = next((s for s in SPEEDS if s >= total / 12), SPEEDS[-1])
+    choices = [(s, f"×{s}") for s in (1, 10, 50) if s != speed] + [(speed, f"auto, ×{speed}")]
+    speeds = "".join(f'<button type="button" data-speed="{s}" aria-pressed="{str(s == speed).lower()}">{label}</button>' for s, label in sorted(choices))
     return (
         f'<div class="player" data-moments="{escape(json.dumps(moments, ensure_ascii=False))}" data-speed="{speed}">'
         '<button type="button" class="play">Revoir le traitement</button>'
-        f'<input type="range" min="0" max="{total}" step="any" value="{total}" aria-label="Moment du traitement">'
+        f'<div class="track"><input type="range" min="0" max="{total}" step="any" value="{total}" aria-label="Moment du traitement"><div class="ticks" aria-hidden="true"></div></div>'
         f'<output>{duration(total)}</output><p class="said">{escape(moments[-1]["said"])}</p>'
-        f'<p class="meta">Rejeu d\'un traitement enregistré, vitesse ×{speed}</p></div>'
+        f'<div class="note"><p class="meta">Rejeu d\'un traitement enregistré, vitesse <span class="speed">×{speed}</span></p>'
+        f'<div class="speeds" role="group" aria-label="Vitesse du rejeu">{speeds}</div></div></div>'
     )
 
 
