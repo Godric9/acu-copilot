@@ -290,6 +290,16 @@ pre.sheet { margin: 0; font: 14px/22px var(--mono); white-space: pre-wrap; overf
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 24px; margin-top: 12px; }
 .figures img { width: 100%; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 
+/* The first page: only the name, on a dark field where the mouse leaves characters; a click enters */
+body:has(> .splash) { display: block; background: #0c0c10; }
+.splash { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; overflow: hidden; background: #0c0c10; color: #fff; text-decoration: none; cursor: pointer;
+  --field-0: #2942ff; --field-1: #8c5cff; --field-2: #dbd1ff; }
+.splash:focus-visible { outline: 2px solid #8c5cff; outline-offset: -8px; }
+.field { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
+.splash h1, .splash p { position: relative; animation: rise 1100ms var(--ease) both; }
+.splash h1 { font-size: clamp(96px, 20vw, 240px); font-weight: 600; line-height: 0.9; letter-spacing: -0.05em; }
+.splash p { color: rgb(255 255 255 / 0.65); font-size: 16px; animation-delay: 150ms; }
+
 /* From 1100px: the pages on a dark band on the left, then the Tickets of the set, like the folders and the messages of a mail client */
 .brand::before { content: ""; display: inline-block; width: 20px; height: 20px; margin-right: 10px; border-radius: 6px; background: var(--accent); vertical-align: -4px; }
 .inbox { display: none; }

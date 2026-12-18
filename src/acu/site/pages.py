@@ -72,18 +72,20 @@ def duration(seconds: float) -> str:
     return f"{minutes} min {rest:02d} s" if minutes else f"{rest} s"
 
 
-def layout(title: str, body: str, current: str, inbox: str = "") -> str:
+def layout(title: str, body: str, current: str, inbox: str = "", bare: bool = False) -> str:
+    """A page of the site. A bare page has only its body: no pages on the side, nothing to skip."""
     tabs = "".join(
-        f'<a href="{path}"{" aria-current=page" if name == current else ""}>{name}</a>' for path, name in (("/", "Tickets"), ("/resultats", "Résultats"))
+        f'<a href="{path}"{" aria-current=page" if name == current else ""}>{name}</a>' for path, name in (("/tickets", "Tickets"), ("/resultats", "Résultats"))
     )
     return (
         '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{escape(title)}, ACU Copilot</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml">'
         '<link rel="preload" href="/static/source-sans.woff2" as="font" type="font/woff2" crossorigin>'
         '<link rel="stylesheet" href="/static/site.css"><script src="/static/site.js" defer></script></head><body>'
-        '<a class="skip" href="#main">Aller au contenu</a>'
+        + (body if bare else '<a class="skip" href="#main">Aller au contenu</a>'
         f'<header class="top"><a class="brand" href="/">ACU Copilot</a><nav aria-label="Pages">{tabs}</nav><p>{MODEL}, sur cette machine</p></header>'
-        f'{inbox}<main id="main">{body}</main></body></html>'
+        f'{inbox}<main id="main">{body}</main>')
+        + "</body></html>"
     )
 
 
@@ -395,7 +397,7 @@ def inbox_html(name: str, rows: list[dict], current: str, agent: str) -> str:
 
 def tickets_page(sets: list[str], current: str, rows: list[dict]) -> str:
     """The list of a set. Each row: id, subject, files, and the Agents that processed the Ticket."""
-    choice = "".join(f'<a href="/?jeu={name}"{" aria-current=true" if name == current else ""}>{SETS[name]}</a>' for name in sets)
+    choice = "".join(f'<a href="/tickets?jeu={name}"{" aria-current=true" if name == current else ""}>{SETS[name]}</a>' for name in sets)
     items = []
     for row in rows:
         states = "".join(
@@ -414,6 +416,15 @@ def tickets_page(sets: list[str], current: str, rows: list[dict]) -> str:
         f'<ul class="tickets">{"".join(items)}</ul><p id="nothing" class="alert" hidden>Aucun Ticket ne correspond à ce filtre</p>'
     )
     return layout("Tickets", body, "Tickets")
+
+
+def home_page() -> str:
+    """The first page: only the name, on characters that follow the mouse. A click anywhere opens the Tickets."""
+    body = (
+        '<a class="splash" href="/tickets"><canvas class="field" aria-hidden="true"></canvas>'
+        '<h1>ACU</h1><p>Bouger la souris, puis cliquer pour entrer</p></a><script src="/static/field.js" defer></script>'
+    )
+    return layout("Accueil", body, "", bare=True)
 
 
 def metrics_html(metrics: dict) -> str:

@@ -203,6 +203,9 @@ class Site:
 
     # --- Tickets ---
 
+    def home(self, request: Request) -> Response:
+        return HTMLResponse(pages.home_page())
+
     def tickets(self, request: Request) -> Response:
         sets = self.sets()
         current = request.query_params.get("jeu", next(iter(sets), ""))
@@ -254,7 +257,7 @@ class Site:
         )
         before, following = (pages.link("tickets", name, n, agent=agent) if n else None for n in neighbors(list(paths), path.stem))
         body = (
-            pages.head_html([("Tickets", "/"), (pages.SETS[name], f"/?jeu={name}"), (path.stem, "")], ticket.subject, f"{path.stem}, de {ticket.sender}", before, following)
+            pages.head_html([("Tickets", "/tickets"), (pages.SETS[name], f"/tickets?jeu={name}"), (path.stem, "")], ticket.subject, f"{path.stem}, de {ticket.sender}", before, following)
             + warning
             + pages.agent_html(agent, now, controls, below, bool(original), pages.details_html(events, agent, self.calls(), now["nodes"]))
             + f'<div class="split">{pages.sent_html(ticket, contents.problems, agent, earlier=ticket != sent)}'
@@ -425,7 +428,7 @@ class Site:
 
 def not_found(request: Request, error: HTTPException) -> Response:
     reason = error.detail if error.detail != "Not Found" else "Cette page n'existe pas"
-    body = f'<h1>Page introuvable</h1><p class="lead">{pages.escape(reason)}. <a href="/">Retour aux Tickets</a></p>'
+    body = f'<h1>Page introuvable</h1><p class="lead">{pages.escape(reason)}. <a href="/tickets">Retour aux Tickets</a></p>'
     return HTMLResponse(pages.layout("Page introuvable", body, ""), error.status_code)
 
 
@@ -435,7 +438,8 @@ def create_app(out: Path = Path("runs/demo"), data: Path = Path("data"), roots: 
     ticket, campaign = "/tickets/{set}/{ticket}", "/resultats/{root}/{name}"
     app = Starlette(
         routes=[
-            Route("/", site.tickets),
+            Route("/", site.home),
+            Route("/tickets", site.tickets),
             Route(ticket, site.ticket),
             Route(f"{ticket}/traiter", site.process, methods=["POST"]),
             Route(f"{ticket}/decision", site.decision, methods=["POST"]),

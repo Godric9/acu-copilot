@@ -62,10 +62,10 @@ def test_process_then_validate(tmp_path):
     assert "pas encore traité" in visitor.get(f"{T001}?agent=base")
     page = visitor.process()
     assert DRAFT["message"] in page and "my_strrev.c, ligne 18" in page and 'data-node="validate" data-state="active"' in page
-    assert "base : à valider" in visitor.get("/")
+    assert "base : à valider" in visitor.get("/tickets")
     visitor.post(f"{T001}/decision", action="send", message=DRAFT["message"])
     assert json.loads(output(tmp_path, "decision.json").read_text())["action"] == "approve"
-    assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/")
+    assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/tickets")
     done = visitor.client.post(f"{T001}/decision?agent=base", data={"action": "send", "message": "x"}, headers=HERE, follow_redirects=False)
     assert done.status_code == 422  # already decided
     page = visitor.get(f"{T001}?agent=base&fait=1")
@@ -83,6 +83,12 @@ def test_each_node_of_the_graph_tells_what_it_did(tmp_path):
 def test_the_tickets_of_the_set_stay_beside_the_open_one(tmp_path):
     inbox = re.search(r'<nav class="inbox".*?</nav>', Visitor(tmp_path).get(f"{T001}?agent=critique")).group()
     assert 'href="/tickets/exemples/T-002?agent=critique"' in inbox and re.search(r'T-001\?agent=critique" aria-current=page', inbox)
+
+
+def test_the_first_page_names_the_project(tmp_path):
+    page = Visitor(tmp_path).get("/")
+    assert '<a class="splash" href="/tickets">' in page and "<h1>ACU</h1>" in page and 'src="/static/field.js"' in page
+    assert '<canvas class="field" aria-hidden="true">' in page and '<header class="top">' not in page
 
 
 def test_a_draft_refused_by_the_critique_is_shown_beside_the_rewritten_one(tmp_path):
@@ -193,7 +199,7 @@ def test_forms_from_another_site_are_refused(tmp_path):
 
 def test_unknown_addresses(tmp_path):
     visitor = Visitor(tmp_path)
-    for address in ("/tickets/exemples/T-999", "/tickets/..%2f/T-001", f"{T001}?agent=x", "/?jeu=x", "/resultats/runs/x", "/nulle-part"):
+    for address in ("/tickets/exemples/T-999", "/tickets/..%2f/T-001", f"{T001}?agent=x", "/tickets?jeu=x", "/resultats/runs/x", "/nulle-part"):
         assert visitor.client.get(address).status_code == 404, address
 
 
