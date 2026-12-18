@@ -85,6 +85,21 @@ def test_the_tickets_of_the_set_stay_beside_the_open_one(tmp_path):
     assert 'href="/tickets/exemples/T-002?agent=critique"' in inbox and re.search(r'T-001\?agent=critique" aria-current=page', inbox)
 
 
+def test_the_plan_is_a_list_of_tasks_that_fills_up(tmp_path):
+    def event(step, summary, status="ok"):
+        return {"timestamp": "2026-12-18T10:00:00+00:00", "step": step, "status": status, "summary": summary}
+
+    planned = [event("plan", f"étape {n} : {action}, problème {p}") for n, action, p in ((1, "compile_code", 1), (2, "diagnose", 1), (3, "diagnose", 2))]
+    events = [event("read", "lu"), *planned, event("execute", "étape 1 : compile_code, problème 1")]
+    plan = pages.plan_html(events, running=True)
+    assert re.findall(r'data-step="(\d)" data-status="(\w+)"', plan) == [("1", "done"), ("2", "current"), ("3", "waiting")]
+    assert re.findall(r'data-problem="(\d)" data-status="(\w+)"', plan) == [("1", "current"), ("2", "waiting")]
+    assert "1 étape faite sur 3" in plan and 'data-planned="2"' in plan and 'data-done="5"' in plan
+    stopped = pages.plan_html([*events, event("execute", "étape 2 : diagnose, problème 1", "error")], running=False)
+    assert re.findall(r'data-problem="(\d)" data-status="(\w+)"', stopped) == [("1", "failed"), ("2", "waiting")]
+    assert pages.plan_html([event("read", "lu"), event("plan", "rien à déboguer, aucune étape")], running=False) == ""
+
+
 def test_the_first_page_names_the_project(tmp_path):
     page = Visitor(tmp_path).get("/")
     assert '<a class="splash" href="/tickets">' in page and "<h1>ACU</h1>" in page and 'src="/static/field.js"' in page

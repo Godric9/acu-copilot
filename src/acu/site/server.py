@@ -259,7 +259,7 @@ class Site:
         body = (
             pages.head_html([("Tickets", "/tickets"), (pages.SETS[name], f"/tickets?jeu={name}"), (path.stem, "")], ticket.subject, f"{path.stem}, de {ticket.sender}", before, following)
             + warning
-            + pages.agent_html(agent, now, controls, below, bool(original), pages.details_html(events, agent, self.calls(), now["nodes"]))
+            + pages.agent_html(agent, now, controls, below, bool(original), pages.details_html(events, agent, self.calls(), now["nodes"]), pages.plan_html(events, state == "running"))
             + f'<div class="split">{pages.sent_html(ticket, contents.problems, agent, earlier=ticket != sent)}'
             + pages.work_html(
                 ticket, agent, state, contents, events, pages.link(*address, "decision", agent=agent), crash, typed, error,
@@ -334,6 +334,7 @@ class Site:
                     since = (datetime.now(timezone.utc) - datetime.fromisoformat(events[-1]["timestamp"])).total_seconds() if events else 0
                     now = {**moment(events, agent, active), "waiting": waiting, "since": since, "steps": pages.steps_html(events)}
                     now["details"] = pages.details_html(events, agent, self.calls(), now["nodes"])
+                    now["plan"] = pages.plan_html(events, not waiting)
                     yield f"data: {json.dumps(now)}\n\n"
                 else:
                     yield ": \n\n"  # a closed page is only noticed when something is sent

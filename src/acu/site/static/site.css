@@ -290,6 +290,42 @@ pre.sheet { margin: 0; font: 14px/22px var(--mono); white-space: pre-wrap; overf
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 24px; margin-top: 12px; }
 .figures img { width: 100%; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 
+/* The plan of the Agent: one task per Problem, a mark per step, a bar of the steps done */
+.plan { display: grid; gap: 12px; margin-top: 12px; padding: 16px 20px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.plan.later { display: none; }
+.plan-head { display: flex; align-items: baseline; gap: 12px; }
+.plan-head h3 { font-size: 16px; }
+.plan .count { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.bar { height: 6px; border-radius: 3px; background: var(--shade); overflow: hidden; }
+.bar i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--accent); transition: width 400ms var(--ease); }
+.tasks { display: grid; gap: 4px; list-style: none; }
+.task summary { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; list-style: none; }
+.task summary::-webkit-details-marker { display: none; }
+.task summary:hover { background: var(--shade); }
+.task summary b { font-weight: 500; }
+.task .pill { margin-left: auto; padding: 0 8px; border-radius: 4px; font-size: 13px; line-height: 20px; background: var(--shade); color: var(--soft); }
+.task[data-status="done"] .pill { background: var(--accent-wash); color: var(--accent-deep); }
+.task[data-status="current"] .pill { background: var(--code); color: var(--amber); }
+.task[data-status="failed"] .pill { background: var(--red-wash); color: var(--red); }
+.subtasks { position: relative; display: grid; gap: 2px; margin: 2px 0 4px 17px; padding-left: 16px; list-style: none; border-left: 1.5px dashed var(--edge); }
+.subtasks li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 15px; }
+.subtasks li[data-status="done"] span { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--edge); }
+.subtasks .tool { margin-left: auto; padding: 0 6px; border-radius: 4px; font-style: normal; font-size: 12px; line-height: 18px; color: var(--soft); }
+.subtasks .tool.code { background: var(--code); }
+.subtasks .tool.model { background: var(--model); }
+.mark { flex: none; width: 18px; height: 18px; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.subtasks .mark { width: 15px; height: 15px; }
+.mark g { display: none; }
+[data-status="done"] > .mark .done, [data-status="done"] > details > summary > .mark .done { display: inline; stroke: var(--green); }
+[data-status="failed"] > .mark .failed, [data-status="failed"] > details > summary > .mark .failed { display: inline; stroke: var(--red); }
+[data-status="current"] > .mark .current, [data-status="current"] > details > summary > .mark .current { display: inline; stroke: var(--amber); }
+[data-status="waiting"] > .mark .waiting, [data-status="waiting"] > details > summary > .mark .waiting { display: inline; stroke: var(--edge); }
+.mark .dot { fill: var(--amber); stroke: none; }
+[data-status="current"] > .mark .current circle:first-child { transform-origin: 12px 12px; animation: turn 2.4s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.changed > .mark, .changed > details > summary > .mark { animation: pop 350ms var(--ease); }
+@keyframes pop { 50% { transform: scale(1.18); } }
+
 /* The first page: only the name, on a dark field where the mouse leaves characters; a click enters */
 body:has(> .splash) { display: block; background: #0c0c10; }
 .splash { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; overflow: hidden; background: #0c0c10; color: #fff; text-decoration: none; cursor: pointer;

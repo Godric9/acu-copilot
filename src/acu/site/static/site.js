@@ -33,6 +33,7 @@ function follow(panel) {
     said.textContent = moment.said;
     $("#steps").innerHTML = moment.steps; // built and escaped by the server
     $("#details").innerHTML = moment.details;
+    renewPlan(moment.plan);
     reopen();
     const active = $('[data-state="active"]');
     if (active && moment.doing !== shown) keepInView(active);
@@ -47,6 +48,66 @@ function follow(panel) {
 function keepInView(node) {
   const frame = node.closest(".scroll"), box = node.getBoundingClientRect(), view = frame.getBoundingClientRect();
   if (box.left < view.left || box.right > view.right) frame.scrollLeft += box.left - view.left - view.width / 2 + box.width / 2;
+}
+
+// --- the plan of the Agent: the server sends it whole, the page only animates what changed ---
+
+const PLAN_WORDS = { done: "faite", failed: "en erreur", current: "en cours", waiting: "à faire" };
+const planKey = (e) => (e.dataset.step ? `s${e.dataset.step}` : `p${e.dataset.problem}`);
+
+function fillBar(plan) {
+  const bar = plan.querySelector(".bar"), steps = plan.querySelectorAll("[data-step]");
+  const done = [...steps].filter((s) => s.dataset.status === "done" || s.dataset.status === "failed").length;
+  bar.setAttribute("aria-valuenow", done);
+  bar.firstElementChild.style.width = `${(100 * done) / steps.length}%`;
+  plan.querySelector(".count").textContent = `${done} étape${done > 1 ? "s" : ""} faite${done > 1 ? "s" : ""} sur ${steps.length}`;
+}
+
+function setStatus(row, status) {
+  if (row.dataset.status === status) return;
+  row.dataset.status = status;
+  row.querySelector(".said-only").textContent = PLAN_WORDS[status];
+  const pill = row.querySelector(":scope > details > summary > .pill");
+  if (pill) pill.textContent = PLAN_WORDS[status];
+  row.classList.remove("changed");
+  void row.offsetWidth; // the animation plays again
+  row.classList.add("changed");
+}
+
+// The live view: a closed task stays closed, a step that changed state pops once, the bar grows.
+function renewPlan(html) {
+  const holder = $("#plan"), width = holder.querySelector(".bar i")?.style.width;
+  const before = new Map([...holder.querySelectorAll("[data-status]")].map((e) => [planKey(e), e.dataset.status]));
+  const closed = new Set([...holder.querySelectorAll(".task details:not([open])")].map((d) => planKey(d.parentElement)));
+  holder.innerHTML = html; // built and escaped by the server
+  const plan = holder.querySelector(".plan");
+  if (!plan) return;
+  for (const e of holder.querySelectorAll("[data-status]")) if (before.has(planKey(e)) && before.get(planKey(e)) !== e.dataset.status) e.classList.add("changed");
+  for (const task of holder.querySelectorAll(".task")) if (closed.has(planKey(task))) task.querySelector("details").open = false;
+  const bar = plan.querySelector(".bar i");
+  bar.style.width = width || "0%";
+  void bar.offsetWidth; // from the old width to the new one
+  fillBar(plan);
+}
+
+// The replay: each step knows after how many events it was planned and done.
+function replayPlan(count, last) {
+  const plan = $(".plan");
+  if (!plan) return;
+  plan.classList.toggle("later", count < Number(plan.dataset.planned));
+  let next = !last;
+  for (const task of plan.querySelectorAll(".task")) {
+    const seen = [];
+    for (const step of task.querySelectorAll("[data-step]")) {
+      const done = Number(step.dataset.done);
+      let status = last || (done && count >= done) ? step.dataset.final : "waiting";
+      if (status === "waiting" && next) { status = "current"; next = false; }
+      setStatus(step, status);
+      seen.push(status);
+    }
+    setStatus(task, seen.includes("failed") ? "failed" : seen.every((s) => s === "done") ? "done" : seen.includes("current") ? "current" : "waiting");
+  }
+  fillBar(plan);
 }
 
 // --- the steps of the graph: a node opens what it did, Escape closes it, the address keeps it ---
@@ -96,6 +157,7 @@ function replay(panel) {
     draw(moment);
     said.textContent = !last && moment.doing ? `${moment.doing}…` : moment.said;
     rows.forEach((row, i) => row.classList.toggle("off", i >= moment.count));
+    replayPlan(moment.count, last);
     for (const part of found) part.classList.toggle("later", !last && !DONE.includes(moment.nodes[part.dataset.after] || "ok"));
   }
   function stop() {
@@ -173,6 +235,7 @@ if ($(".fresh")) {
   $(".fresh .button")?.focus();
   history.replaceState(null, "", location.href.replace(/&fait=1/, ""));
 }
+if ($(".plan")) fillBar($(".plan"));
 const reopen = $(".graph [role=button]") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
 const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));

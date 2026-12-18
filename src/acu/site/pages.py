@@ -225,6 +225,77 @@ def steps_html(events: list[dict]) -> str:
     return f'<ol class="steps">{"".join(rows)}</ol>'
 
 
+# --- the plan of the Agent, as a list of tasks ------------------------------
+
+# The words of step_label in acu.nodes.plan: the Journal holds the plan only as these lines.
+PLANNED = re.compile(r"étape (\d+) : (\w+), problème (\d+)")
+ACTIONS = {
+    "compile_code": ("Compiler le code", "code", "bac à sable"),
+    "run_tests": ("Lancer les tests", "code", "bac à sable"),
+    "check_style": ("Vérifier le style", "code", "bac à sable"),
+    "diagnose": ("Chercher la ligne fautive", "model", "modèle"),
+}
+PLAN_STATES = {"done": "faite", "failed": "en erreur", "current": "en cours", "waiting": "à faire"}
+MARKS = {
+    "done": '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
+    "failed": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/>',
+    "current": '<circle cx="12" cy="12" r="9" stroke-dasharray="3.2 3"/><circle class="dot" cx="12" cy="12" r="2.5"/>',
+    "waiting": '<circle cx="12" cy="12" r="9"/>',
+}
+
+
+def mark(status: str) -> str:
+    """The round mark of a task: every state draws it, and the browser shows the one of the current state."""
+    drawn = "".join(f'<g class="{name}">{shape}</g>' for name, shape in MARKS.items())
+    return f'<svg class="mark" viewBox="0 0 24 24" aria-hidden="true">{drawn}</svg><span class="said-only">{PLAN_STATES[status]}</span>'
+
+
+def plan_html(events: list[dict], running: bool) -> str:
+    """
+    The plan that the Agent chose, one task per Problem, with each step done or still to do.
+
+    It is read from the Journal, so the live view, the page after the processing and the replay show the same plan.
+    Each step keeps the number of events after which it was planned and done: the replay uses them.
+    """
+    planned, done = {}, {}
+    for count, e in enumerate(events, start=1):
+        found = PLANNED.fullmatch(e["summary"] or "")
+        if found and e["step"] == "plan":
+            planned[int(found[1])] = (found[2], int(found[3]), count)
+        elif found and e["step"] == "execute":
+            done[int(found[1])] = ("done" if e["status"] == "ok" else "failed", count)
+    if not planned:
+        return ""
+    open_steps = [n for n in sorted(planned) if n not in done]
+    current = open_steps[0] if running and open_steps and events[-1]["step"] in ("plan", "execute") else None
+    tasks: dict[int, list[str]] = {}
+    statuses: dict[int, list[str]] = {}
+    for n in sorted(planned):
+        action, problem, at = planned[n]
+        status, finished = done.get(n, ("current" if n == current else "waiting", 0))
+        label, kind, tool = ACTIONS.get(action, (action, "code", ""))
+        statuses.setdefault(problem, []).append(status)
+        tasks.setdefault(problem, []).append(
+            f'<li data-step="{n}" data-status="{status}" data-planned="{at}" data-done="{finished}" data-final="{status}">'
+            f'{mark(status)}<span>{escape(label)}</span><em class="tool {kind}">{tool}</em></li>'
+        )
+    rows = []
+    for problem, steps in tasks.items():
+        seen = statuses[problem]
+        status = "failed" if "failed" in seen else "done" if set(seen) == {"done"} else "current" if "current" in seen else "waiting"
+        rows.append(
+            f'<li class="task" data-problem="{problem}" data-status="{status}"><details open><summary>{mark(status)}<b>Problème {problem}</b>'
+            f'<span class="pill">{PLAN_STATES[status]}</span></summary><ol class="subtasks">{"".join(steps)}</ol></details></li>'
+        )
+    finished, total = sum(n in done for n in planned), len(planned)
+    return (
+        f'<section class="plan" aria-label="Plan de l\'agent" data-planned="{min(at for *_, at in planned.values())}">'
+        f'<div class="plan-head"><h3>Plan de l\'agent</h3><p class="count">{finished} étape{"s" if finished > 1 else ""} faite{"s" if finished > 1 else ""} sur {total}</p></div>'
+        f'<div class="bar" role="progressbar" aria-label="Étapes faites" aria-valuemin="0" aria-valuemax="{total}" aria-valuenow="{finished}"><i></i></div>'
+        f'<ol class="tasks">{"".join(rows)}</ol></section>'
+    )
+
+
 ROLES = {
     "read": "lit le mail, le code joint et la trace de la moulinette",
     "netiquette": "vérifie les règles de forme du mail qu'un programme peut contrôler",
@@ -293,12 +364,12 @@ def player_html(moments: list[dict]) -> str:
     )
 
 
-def agent_html(configuration: str, now: dict, controls: str, below: str, reopened: bool = False, details: str = "") -> str:
-    """The band with the graph: what starts the Agent above, the live line or the replay below. A node opens its <details>."""
+def agent_html(configuration: str, now: dict, controls: str, below: str, reopened: bool = False, details: str = "", plan: str = "") -> str:
+    """The band with the graph: what starts the Agent above, the live line or the replay below. A node opens its <details>, the plan follows."""
     key = '<p class="key"><span class="model">appel au modèle</span><span class="code">code</span><span class="human">décision humaine</span></p>'
     drawing = f'<div class="scroll" tabindex="0" role="region" aria-label="Graphe de l\'agent">{graph_svg(configuration, now, reopened, bool(details))}</div>'
     hint = '<p class="hint">Choisir une étape du graphe pour voir ce qu\'elle a fait</p>' if details else ""
-    return f'<section class="agent" aria-label="Agent"><div class="controls">{controls}{key}</div>{drawing}{hint}<div id="details">{details}</div>{below}</section>'
+    return f'<section class="agent" aria-label="Agent"><div class="controls">{controls}{key}</div>{drawing}{hint}<div id="details">{details}</div><div id="plan">{plan}</div>{below}</section>'
 
 
 def agents_html(address: tuple[str, ...], current: str) -> str:
@@ -537,7 +608,7 @@ def outcome_page(
     compare = f'<p class="compare-with">Comparer avec {compare}</p>' if compare else ""
     controls = f'<div class="choose"><nav class="choice" aria-label="Lancer">{links}</nav>{compare}</div>'
     now = moments[-1] if moments else moment([], configuration, None)
-    band = agent_html(configuration, now, controls, player_html(moments) if moments else "", "-R" in ticket.id, details)
+    band = agent_html(configuration, now, controls, player_html(moments) if moments else "", "-R" in ticket.id, details, plan_html(events, False))
     records = [ProblemRecord.from_line(line) for line in observation["problems"]]
     parts = "".join(problem_html(number, record, ticket, configuration) for number, record in enumerate(records, start=1))
     parts += "".join(revision_html(revision) for revision in revisions)
