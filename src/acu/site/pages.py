@@ -93,9 +93,33 @@ def layout(title: str, body: str, current: str, inbox: str = "", bare: bool = Fa
 # --- what the student sent -------------------------------------------------
 
 
+def reflow(text: str) -> str:
+    """
+    Join the lines a mail client cut at a fixed width, so the mail fits any column.
+
+    A line is joined to the previous one when it starts with a lowercase letter and the previous one does not end a
+    sentence or look like code. Blank lines, greetings, lists and code keep their own lines.
+    """
+    lines: list[str] = []
+    for line in text.strip().splitlines():
+        before = lines[-1] if lines else ""
+        if before.strip() and line[:1].islower() and not before.rstrip().endswith((".", "!", "?", ":", ";", "{", "}", ",")) and not before.startswith((" ", "\t", "-", "*")):
+            lines[-1] = f"{before.rstrip()} {line.strip()}"
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def letter_html(text: str) -> str:
-    """A mail, with its own line breaks."""
-    return f'<p class="sheet letter">{escape(text.strip())}</p>'
+    """A mail: its paragraphs and lists kept, the lines cut by the mail client joined again."""
+    return f'<p class="sheet letter">{escape(reflow(text))}</p>'
+
+
+def subject_html(subject: str) -> str:
+    """A subject as the inbox shows it: its tags as chips, then its summary."""
+    tags, summary = split_subject(subject)
+    chips = "".join(f'<span class="tag">{escape(t)}</span>' for t in re.findall(r"\[([^\]]*)\]", tags))
+    return chips + escape(summary or subject)
 
 
 def c_lines(code: str) -> list[str]:
@@ -402,7 +426,7 @@ def agent_html(configuration: str, now: dict, controls: str, below: str, reopene
     key = '<p class="key"><span class="model">appel au modèle</span><span class="code">code</span><span class="human">décision humaine</span></p>'
     drawing = f'<div class="scroll" tabindex="0" role="region" aria-label="Graphe de l\'agent">{graph_svg(configuration, now, reopened, bool(details))}</div>'
     hint = '<p class="hint">Choisir une étape du graphe pour voir ce qu\'elle a fait</p>' if details else ""
-    return f'<section class="agent" aria-label="Agent"><div class="controls">{controls}{key}</div>{drawing}{hint}<div id="details">{details}</div><div id="plan">{plan}</div>{below}</section>'
+    return f'<section class="agent" aria-labelledby="agent-titre"><h2 class="said-only" id="agent-titre">Traitement par l\'agent</h2><div class="controls">{controls}{key}</div>{drawing}{hint}<div id="details">{details}</div><div id="plan">{plan}</div>{below}</section>'
 
 
 def agents_html(address: tuple[str, ...], current: str) -> str:
@@ -487,7 +511,7 @@ def head_html(crumbs: list[tuple[str, str]], title: str, meta: str, before: str 
         sides = (("back", "Précédent", before, "K"), ("next", "Suivant", following, "J"))
         near = "".join(f'<a href="{href}" data-key="{key.lower()}" title="Touche {key}">{icon(name)}{label}</a>' for name, label, href, key in sides if href)
         near = f'<nav class="near" aria-label="Tickets voisins">{near}</nav>'
-    return f'<div class="head"><div><p class="crumbs">{trail}</p><h1>{escape(title)}</h1><p class="meta">{escape(meta)}</p></div>{near}</div>'
+    return f'<div class="head"><div><p class="crumbs">{trail}</p><h1>{subject_html(title)}</h1><p class="meta">{escape(meta)}</p></div>{near}</div>'
 
 
 def inbox_html(name: str, rows: list[dict], current: str, agent: str) -> str:
@@ -556,8 +580,6 @@ def inbox_page(agent: str, view: str, rows: list[dict]) -> str:
     items = []
     for row in (r for r in rows if r["view"] == view):
         address = ("tickets", row["set"], row["id"])
-        tags, subject = split_subject(row["subject"])
-        chips = "".join(f'<span class="tag">{escape(t)}</span>' for t in re.findall(r"\[([^\]]*)\]", tags))
         origin = f'<span class="tag reopened">Réouverture de {escape(row["original"])}</span>' if row["original"] else ""
         state = row["state"]
         if state in ("new", "stopped"):
@@ -568,7 +590,7 @@ def inbox_page(agent: str, view: str, rows: list[dict]) -> str:
             act = f'<a class="state {state}" href="{link(*address, agent=agent)}">{SITUATIONS.get(state, state)}</a>'
         items.append(
             f'<li class="mail {state}"><a class="open" href="{link(*address, agent=agent)}"><b>{escape(row["id"])}</b>'
-            f'<span class="from">{escape(row["sender"].split("<")[0].strip() or row["sender"])}</span><span class="subject">{chips}{origin}{escape(subject)}</span>'
+            f'<span class="from">{escape(row["sender"].split("<")[0].strip() or row["sender"])}</span><span class="subject">{origin}{subject_html(row["subject"])}</span>'
             f'<small>{escape(", ".join(row["files"]) or "sans pièce jointe")}</small></a><div class="act">{act}</div></li>'
         )
     empty = {"a_traiter": "Aucun nouveau Ticket", "a_valider": "Aucun Brouillon à valider", "reouverts": "Aucune Réouverture en attente", "traites": "Aucun Ticket traité"}
@@ -726,6 +748,8 @@ def results_page(campaigns: list[str], current: str, metrics: dict, marks: str, 
         empty = '<h1>Rapport</h1><p class="alert">Aucune campagne. Lance : uv run acu campaign data/tickets --out runs/campagne</p>'
         return layout("Rapport", empty, "Rapport")
     best = max(metrics, key=lambda v: metrics[v]["success_rate"]["mean"])
+    tickets, runs = max(m["tickets"] for m in metrics.values()), max(m["runs"] for m in metrics.values())
+    scope = f"Campagne {current} : {tickets} Tickets, {len(metrics)} variante{'s' if len(metrics) > 1 else ''}, jusqu'à {runs} lancer{'s' if runs > 1 else ''} chacune"
     choice = "".join(f'<a href="/resultats/{escape(quote(name))}"{" aria-current=true" if name == current else ""}>{escape(name)}</a>' for name in campaigns)
     pictures = "".join(
         f'<figure><img src="/resultats/{escape(quote(current))}/figures/{name}.png" alt="{FIGURES[name]}" loading="lazy">'
@@ -746,7 +770,7 @@ def results_page(campaigns: list[str], current: str, metrics: dict, marks: str, 
     shown = {key: html for key, html in sections.items() if html}
     toc = "".join(f'<li><a href="#{key}">{REPORT[key]}</a></li>' for key in shown)
     body = (
-        f'<div class="head"><div><p class="eyebrow">Rapport de mesure</p><h1>Campagne {escape(current)}</h1></div></div>'
+        f'<div class="head"><div><h1>Mesure de l\'agent</h1><p class="meta">{escape(scope)}</p></div></div>'
         f'<div class="filters"><nav class="choice" aria-label="Campagne">{choice}</nav></div>'
         f'<div class="report"><nav class="toc" aria-label="Sommaire"><p>Sommaire</p><ol>{toc}</ol></nav><div class="report-body">'
         + "".join(f'<section class="sheet" id="{key}" aria-labelledby="{key}-titre"><h2 id="{key}-titre">{REPORT[key]}</h2>{html}</section>' for key, html in shown.items())

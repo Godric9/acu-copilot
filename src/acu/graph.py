@@ -116,7 +116,7 @@ def make_prepare_node(journal: Journal):
         if missing := missing_parts(state):
             journal.event("prepare", "partial", summary=f"résultat partiel, à reprendre à la main : {', '.join(missing)}")
         else:
-            journal.event("prepare", "ok", summary="netiquette_review.json, problems.json et proposal.md écrits")
+            journal.event("prepare", "ok", summary="dossier prêt pour l'Assistant")
         return {}
 
     return prepare
@@ -148,15 +148,15 @@ def make_write_node(journal: Journal, store: BaseStore | None = None):
         folder, decision = TicketFolder(state["out_dir"]), state["decision"]
         if decision.action == "reject":
             folder.write_decision(decision, None)
-            journal.event("write", "ok", summary="decision.json écrit, aucun Brouillon final")
+            journal.event("write", "ok", summary="décision enregistrée, aucun Brouillon final")
             return {}
         message = decision.message if decision.action == "edit" else state["draft"].message
         folder.write_decision(decision, message)
         cases = validated_replies(state, message) if store is not None else []
         for number, reply in cases:
             keep_case(store, state["ticket"], number, state["diagnostics"][number - 1], reply)
-        kept = f" ; {len(cases)} cas gardé(s) en mémoire" if cases else ""
-        journal.event("write", "ok", summary=f"decision.json et draft.md écrits{kept}")
+        kept = f", {len(cases)} cas gardé{'s' if len(cases) > 1 else ''} en mémoire" if cases else ""
+        journal.event("write", "ok", summary=f"réponse enregistrée{kept}")
         return {}
 
     return write

@@ -66,7 +66,7 @@ def test_a_validated_reply_is_kept_without_the_student(tmp_path):
         "ticket_id": "T-001", "exercise": "MY_STRREV", "function": "my_strrev", "error_type": DIAGNOSTIC["error_type"],
         "reply": "Bonjour [élève], que vaut j au premier tour ? ([élève])",
     }}  # fmt: skip
-    assert "1 cas gardé(s) en mémoire" in (tmp_path / "base/run1/T-001/journal.jsonl").read_text()
+    assert "1 cas gardé en mémoire" in (tmp_path / "base/run1/T-001/journal.jsonl").read_text()
 
 
 @pytest.mark.parametrize("decision", [{"action": "reject", "comment": "mauvaise fonction"}, None])

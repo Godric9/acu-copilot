@@ -377,3 +377,11 @@ def test_the_palette_lists_the_pages_and_the_inbox(tmp_path):
     assert {"label", "hint", "href"} <= found[0].keys() and "/tickets/exemples/T-001?agent=base" in [c["href"] for c in found]
     assert visitor.client.get("/commandes?agent=nobody").status_code == 404
     assert '<button type="button" class="find" aria-haspopup="dialog">' in visitor.get("/tickets")
+
+
+def test_a_mail_cut_by_the_mail_client_reads_as_paragraphs():
+    text = "Salut,\n\nmon index_of_max est juste, alors que\nles tests sont rouges. Donc le souci\nvient des tests.\n\n- peak_first\n- peak_last\n    int i = 0;\n    return i;\n-- \nXavier Login"
+    assert pages.reflow(text) == (
+        "Salut,\n\nmon index_of_max est juste, alors que les tests sont rouges. Donc le souci vient des tests.\n\n"
+        "- peak_first\n- peak_last\n    int i = 0;\n    return i;\n-- \nXavier Login"
+    )
