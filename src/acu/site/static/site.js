@@ -166,6 +166,11 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("submit", (e) => setTimeout(() => e.target.querySelectorAll("button").forEach((b) => { b.disabled = true; })));
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
+// Just after a Decision: the next Ticket is one key away, and a reload does not announce it again.
+if ($(".fresh")) {
+  $(".fresh .button")?.focus();
+  history.replaceState(null, "", location.href.replace(/&fait=1/, ""));
+}
 const reopen = $(".graph") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
 const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));

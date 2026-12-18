@@ -321,7 +321,7 @@ def decision_html(action: str, proposal: str, records: list[ProblemRecord], type
 
 def work_html(
     ticket: Ticket, configuration: str, state: str, contents: Contents, events: list[dict], action: str, crash: str = "", typed: str | None = None, error: str = "",
-    revisions: list[dict] = (),
+    revisions: list[dict] = (), following: str | None = None, fresh: bool = False,
 ) -> str:  # fmt: skip
     """What the Agent found and answered, and what the Assistant has to do now. <contents> is the Dossier du Ticket."""
     records = contents.problems
@@ -350,10 +350,13 @@ def work_html(
         parts += [revision_html(revision) for revision in revisions]
     if state == "waiting":
         parts.append(decision_html(action, contents.proposal, records, typed, rejecting=bool(error) and typed is None))
-    if state == "decided" and contents.decision.action == "reject":
-        parts.append(f'<p class="alert">{icon("error")}Brouillon rejeté, rien à envoyer. Raison : {escape(contents.decision.comment or "")}</p>')
-    elif state == "decided":
-        parts.append(f'<div data-after="draft"><p class="alert">{icon("ok")}Réponse validée, prête à envoyer</p>{letter_html(contents.draft)}</div>')
+    if state == "decided":
+        go = f'<a class="button main" href="{following}">Ticket suivant</a>' if following else ""
+        done = f' class="alert done{" fresh" if fresh else ""}" role="status"'
+        if contents.decision.action == "reject":
+            parts.append(f'<p{done}>{icon("error")}<span>Brouillon rejeté, rien à envoyer. Raison : {escape(contents.decision.comment or "")}</span>{go}</p>')
+        else:
+            parts.append(f'<div data-after="draft"><p{done}>{icon("ok")}<span>Réponse validée, prête à envoyer</span>{go}</p>{letter_html(contents.draft)}</div>')
     return f'<section class="work"><h2>Ce que l\'agent a fait</h2>{"".join(parts)}</section>'
 
 

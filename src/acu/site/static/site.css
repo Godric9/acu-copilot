@@ -96,6 +96,12 @@ input:not([type="radio"], [type="range"]), textarea { font: 400 16px/24px var(--
 .alert { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; background: var(--hover); border-radius: 8px; overflow-wrap: anywhere; }
 .alert .icon { margin-top: 3px; }
 .alert.error { background: var(--red-wash); }
+.alert.done { align-items: center; background: var(--accent-wash); }
+.alert.done .button { margin-left: auto; }
+.alert.fresh { animation: rise 240ms var(--ease); }
+a.button { display: inline-block; padding: 9px 16px; border-radius: 8px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+a.button.main { color: #fff; background: var(--accent); }
+a.button.main:hover { background: var(--accent-deep); }
 details > summary { padding: 8px 0; color: var(--soft); font-weight: 500; cursor: pointer; width: fit-content; }
 details > summary:hover { color: var(--ink); }
 kbd { font: 500 13px/20px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--paper); }

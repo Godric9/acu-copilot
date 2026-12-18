@@ -259,7 +259,7 @@ class Site:
             + f'<div class="split">{pages.sent_html(ticket, contents.problems, agent, earlier=ticket != sent)}'
             + pages.work_html(
                 ticket, agent, state, contents, events, pages.link(*address, "decision", agent=agent), crash, typed, error,
-                revisions(folder) if state in ("waiting", "decided") else [],
+                revisions(folder) if state in ("waiting", "decided") else [], following, "fait" in request.query_params,
             )  # fmt: skip
             + "</div>"
             + (pages.journal_html(events, self.cost(folder, events), state in ("rejected", "stopped")) if state != "new" else "")
@@ -282,8 +282,9 @@ class Site:
         self.start(folder, process_ticket, ticket_at(path), self.out, agent, chat=self.chat)
         return self.back(name, path.stem, agent)
 
-    def back(self, name: str, ticket_id: str, agent: str) -> Response:
-        return RedirectResponse(f"/tickets/{name}/{quote(ticket_id)}?agent={agent}", 303)
+    def back(self, name: str, ticket_id: str, agent: str, decided: bool = False) -> Response:
+        """Back to the Ticket. After a Decision, the page says it once and offers the next Ticket."""
+        return RedirectResponse(f"/tickets/{name}/{quote(ticket_id)}?agent={agent}{'&fait=1' if decided else ''}", 303)
 
     async def decision(self, request: Request) -> Response:
         form = dict(parse_qsl((await request.body()).decode("utf-8", "replace"), keep_blank_values=True))
@@ -312,7 +313,7 @@ class Site:
         except ValueError as e:  # a pydantic ValidationError is one too
             reason = e.errors()[0]["msg"].removeprefix("Value error, ") if hasattr(e, "errors") else str(e)
             return self.ticket_page(request, typed, reason)
-        return self.back(name, path.stem, agent)
+        return self.back(name, path.stem, agent, decided=action != "treat_side")
 
     def live(self, request: Request) -> Response:
         """The Agent at work, as server-sent events: one message each time something changes, then "done"."""

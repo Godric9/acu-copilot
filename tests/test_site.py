@@ -66,6 +66,10 @@ def test_process_then_validate(tmp_path):
     visitor.post(f"{T001}/decision", action="send", message=DRAFT["message"])
     assert json.loads(output(tmp_path, "decision.json").read_text())["action"] == "approve"
     assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/")
+    done = visitor.client.post(f"{T001}/decision?agent=base", data={"action": "send", "message": "x"}, headers=HERE, follow_redirects=False)
+    assert done.status_code == 422  # already decided
+    page = visitor.get(f"{T001}?agent=base&fait=1")
+    assert 'class="alert done fresh"' in page and '<a class="button main" href="/tickets/exemples/T-002?agent=base">Ticket suivant</a>' in page
 
 
 def test_each_node_of_the_graph_tells_what_it_did(tmp_path):
