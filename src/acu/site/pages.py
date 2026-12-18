@@ -517,30 +517,86 @@ def metrics_html(metrics: dict) -> str:
     return f'<div class="scroll"><table class="metrics"><tr><td></td>{head}</tr>{"".join(rows)}</table></div>'
 
 
+KEY_FIGURES = {"success_rate": True, "category_rate": True, "location_rate": True, "compute_s_per_ticket": False}  # True: higher is better
+
+
+def figures_html(metrics: dict, chosen: str) -> str:
+    """Four figures of one variant, each with its change against the first variant of the campaign."""
+    first, cards = next(iter(metrics)), []
+    for key, higher in KEY_FIGURES.items():
+        label, factor, unit = METRICS[key]
+        value, start = (metrics[chosen].get(key) or {}).get("mean"), (metrics[first].get(key) or {}).get("mean")
+        if value is None:
+            continue
+        shown = f"{value * factor:.0f} {unit}".strip()
+        if chosen == first or start is None:
+            change, tone = "variante de départ", ""
+        else:
+            gap = (value - start) * factor if unit == "%" else (value - start) / start * 100 if start else 0
+            better = gap > 0 if higher else gap < 0
+            change = f"{gap:+.0f} {'pts' if unit == '%' else '%'} contre {escape(first)}".replace("-", "−")
+            tone = " better" if better and round(gap) else " worse" if round(gap) else ""
+        cards.append(f'<div class="figure"><p>{label}</p><b>{shown}</b><small class="change{tone}">{change}</small></div>')
+    return f'<div class="key-figures" aria-label="Chiffres de {escape(chosen)}">{"".join(cards)}</div>'
+
+
 def marks_html(rows: list[dict], address: tuple[str, ...], opened: set[tuple[str, str]]) -> str:
-    """One mark per Ticket and per variant: how many runs succeeded. The hardest Tickets come first. <opened>: those with a page."""
+    """
+    One mark per Ticket and per variant: how many runs succeeded. The hardest Tickets come first. <opened>: those with a page.
+
+    A full mark has no number: the eye goes to the failures. The Tickets that every variant always succeeds are folded
+    into one column, opened by a button. Each line ends with the share of runs that succeeded.
+    """
     marks: dict[tuple[str, str], list[bool]] = {}
     for row in rows:
         marks.setdefault((row["variant"], row["ticket_id"]), []).append(row["success"] == "True")
     variants = list(dict.fromkeys(variant for variant, _ in marks))
     tickets = sorted({t for _, t in marks}, key=lambda t: (sum(sum(marks.get((v, t), [])) for v in variants), t))
-    head = "".join(f'<th scope="col"><span>{escape(t)}</span></th>' for t in tickets)
+    easy = [t for t in tickets if all(marks.get((v, t)) and all(marks[(v, t)]) for v in variants)]
+    hard = [t for t in tickets if t not in easy]
+
+    def score(variant: str, ticket: str) -> str:
+        runs = marks.get((variant, ticket), [])
+        return f"{variant} {sum(runs)} sur {len(runs)}" if runs else f"{variant} : pas lancé"
+
+    def head(ticket: str, column: int, folded: bool) -> str:
+        says = escape(" · ".join(score(v, ticket) for v in variants))
+        name = escape(ticket)
+        if len(variants) > 1 and all((v, ticket) in opened for v in variants[:: len(variants) - 1]):
+            target = link(*address, "comparer", ticket, a=variants[0], b=variants[-1], lancer=1)
+            name = f'<a href="{target}" title="Comparer {escape(variants[0])} et {escape(variants[-1])}">{name}</a>'
+        return f'<th scope="col" data-col="{column}" data-says="{says}"{" class=easy" if folded else ""}><span>{name}</span></th>'
+
+    def cell(variant: str, ticket: str, column: int, folded: bool) -> str:
+        runs = marks.get((variant, ticket), [])
+        place = f' data-col="{column}"' + (" class=easy" if folded else "")
+        if not runs:
+            return f"<td{place}></td>"
+        said = escape(f"{ticket}, {variant} : {sum(runs)} sur {len(runs)}")
+        level, shown = f"m{round(3 * sum(runs) / len(runs))}", "" if all(runs) else str(sum(runs))
+        if (variant, ticket) in opened:
+            return f'<td{place}><a class="{level}" href="{link(*address, variant, ticket)}" title="{said}" aria-label="{said}">{shown}</a></td>'
+        return f'<td{place}><span class="{level}" title="{said}">{shown}<span class="said-only">{said}</span></span></td>'
+
+    columns = [(t, False) for t in hard] + [(t, True) for t in easy]
+    fold = f'<th scope="col" class="fold"><span>+{len(easy)}</span></th>' if easy else ""
+    top = "".join(head(t, i, folded) for i, (t, folded) in enumerate(columns))
     lines = []
     for variant in variants:
-        cells = []
-        for ticket in tickets:
-            runs = marks.get((variant, ticket), [])
-            if not runs:
-                cells.append("<td></td>")
-                continue
-            said = escape(f"{ticket}, {variant} : {sum(runs)} sur {len(runs)}")
-            level = f"m{round(3 * sum(runs) / len(runs))}"
-            if (variant, ticket) in opened:
-                cells.append(f'<td><a class="{level}" href="{link(*address, variant, ticket)}" title="{said}" aria-label="{said}">{sum(runs)}</a></td>')
-            else:
-                cells.append(f'<td><span class="{level}" title="{said}">{sum(runs)}</span></td>')
-        lines.append(f'<tr><th scope="row">{escape(variant)}</th>{"".join(cells)}</tr>')
-    return f'<div class="scroll" tabindex="0" role="region" aria-label="Réussites par Ticket"><table class="marks"><tr><td></td>{head}</tr>{"".join(lines)}</table></div>'
+        cells = "".join(cell(variant, t, i, folded) for i, (t, folded) in enumerate(columns))
+        folded_cell = f'<td class="fold"><span class="m3">{len(easy)}</span></td>' if easy else ""
+        runs = [ok for t in tickets for ok in marks.get((variant, t), [])]
+        share = sum(runs) / len(runs) if runs else 0
+        rate = f'<td class="rate" data-part="{share:.3f}"><b>{share:.0%}</b><i></i></td>'.replace("%", " %")
+        lines.append(f'<tr><th scope="row">{escape(variant)}</th>{cells}{folded_cell}{rate}</tr>')
+    unfold = (
+        f'<button type="button" class="unfold" aria-pressed="false">Montrer les {len(easy)} Tickets réussis par toutes les variantes</button>' if easy else ""
+    )
+    legend = '<p class="legend" aria-hidden="true">Lancers réussis <span class="m0">0</span><span class="m1">1</span><span class="m2">2</span><span class="m3"></span> tous</p>'
+    return (
+        f'<div class="marks-bar">{legend}{unfold}</div><div class="scroll" tabindex="0" role="region" aria-label="Réussites par Ticket">'
+        f'<table class="marks"><tr><td></td>{top}{fold}<th scope="col" class="rate"><span>réussite</span></th></tr>{"".join(lines)}</table></div>'
+    )
 
 
 def results_page(campaigns: list[str], current: str, metrics: dict, marks: str, figures: list[str]) -> str:
@@ -557,9 +613,9 @@ def results_page(campaigns: list[str], current: str, metrics: dict, marks: str, 
     pictures = "".join(f'<img src="/resultats/{escape(quote(current))}/figures/{name}.png" alt="{FIGURES[name]}" loading="lazy">' for name in figures)
     body = (
         f'<div class="head"><div><h1>{escape(said)}</h1><p class="lead">{tickets} Tickets annotés à la main, {runs} lancers par agent.</p></div></div>'
-        f'<div class="filters"><nav class="choice" aria-label="Campagne">{choice}</nav></div>'
+        f'<div class="filters"><nav class="choice" aria-label="Campagne">{choice}</nav></div>{figures_html(metrics, best)}'
         '<section class="sheet"><h2>Réussites par Ticket</h2><p class="meta">Une case donne le nombre de lancers réussis. '
-        f"Les Tickets les plus difficiles sont à gauche. Clique une case pour voir le traitement.</p>{marks}</section>"
+        f"Les Tickets les plus difficiles sont à gauche. Une case ouvre le traitement, le nom d'un Ticket compare la première et la dernière variante.</p>{marks}</section>"
         f'<section class="sheet"><h2>Moyennes par lancer, avec l\'écart entre les lancers</h2>{metrics_html(metrics)}</section>'
         + (f'<details><summary>Figures du rapport</summary><div class="figures">{pictures}</div></details>' if pictures else "")
     )

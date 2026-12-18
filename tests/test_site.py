@@ -329,6 +329,23 @@ def test_marks_count_the_successful_runs():
         ("base", "T-1", True), ("base", "T-1", True), ("base", "T-2", False), ("base", "T-2", True), ("<b>", "T-2", False))]  # fmt: skip
     text = pages.marks_html(rows, ("resultats", "runs", "x"), {("base", "T-1")})
     assert text.index("T-2") < text.index("T-1")  # the hardest first
-    assert '<a class="m3" href="/resultats/runs/x/base/T-1" title="T-1, base : 2 sur 2"' in text
-    assert '<span class="m0" title="T-2, &lt;b&gt; : 0 sur 1">0<' in text and "<b>" not in text
+    assert '<a class="m3" href="/resultats/runs/x/base/T-1" title="T-1, base : 2 sur 2" aria-label="T-1, base : 2 sur 2"></a>' in text  # full: no number
+    assert '<span class="m0" title="T-2, &lt;b&gt; : 0 sur 1">0<' in text and '<th scope="row">&lt;b&gt;</th>' in text
+    assert 'class="rate" data-part="0.750"><b>75 %</b>' in text and "Montrer les" not in text  # T-1 is not run by every variant: not folded
+
+
+def test_the_key_figures_compare_with_the_first_variant():
+    metrics = {"base": {"success_rate": {"mean": 0.5}, "compute_s_per_ticket": {"mean": 100.0}}, "tri": {"success_rate": {"mean": 0.75}, "compute_s_per_ticket": {"mean": 120.0}}}
+    text = pages.figures_html(metrics, "tri")
+    assert "<b>75 %</b>" in text and "+25 pts contre base" in text and 'class="change better"' in text
+    assert "+20 % contre base" in text and 'class="change worse"' in text  # a dearer Ticket is worse
+    assert "variante de départ" in pages.figures_html(metrics, "base")
+
+
+def test_the_tickets_that_always_succeed_are_folded():
+    rows = [{"variant": v, "ticket_id": t, "success": str(ok)} for v, t, ok in (
+        ("base", "T-1", True), ("tri", "T-1", True), ("base", "T-2", False), ("tri", "T-2", True))]  # fmt: skip
+    text = pages.marks_html(rows, ("resultats", "runs", "x"), {("base", "T-2"), ("tri", "T-2")})
+    assert 'data-col="1" class=easy' in text and "Montrer les 1 Tickets" in text and '<td class="fold"><span class="m3">1</span></td>' in text
+    assert 'href="/resultats/runs/x/comparer/T-2?a=base&amp;b=tri&amp;lancer=1"' in text and 'data-says="base 0 sur 1 · tri 1 sur 1"' in text
 

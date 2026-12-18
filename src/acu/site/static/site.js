@@ -211,6 +211,43 @@ function filterTickets(field) {
   });
 }
 
+// --- the success table: a column lights up with what each variant did, the easy Tickets unfold on demand ---
+
+function marks(table) {
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  tip.hidden = true;
+  document.body.append(tip);
+  let lit = null;
+  function light(column) {
+    if (column === lit) return;
+    lit = column;
+    table.classList.toggle("lighting", column !== null);
+    table.querySelectorAll(".lit").forEach((e) => e.classList.remove("lit"));
+    tip.hidden = column === null;
+    if (column === null) return;
+    table.querySelectorAll(`[data-col="${column}"]`).forEach((e) => e.classList.add("lit"));
+    const head = table.querySelector(`th[data-col="${column}"]`), box = head.getBoundingClientRect();
+    const line = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+    tip.replaceChildren(line("b", head.textContent), ...head.dataset.says.split(" · ").map((said) => line("span", said)));
+    tip.style.left = `${box.left + box.width / 2}px`;
+    tip.style.top = `${box.top - 6}px`;
+  }
+  const columnOf = (e) => e.target.closest("[data-col]")?.dataset.col ?? null;
+  table.addEventListener("pointerover", (e) => light(columnOf(e)));
+  table.addEventListener("pointerleave", () => light(null));
+  table.addEventListener("focusin", (e) => light(columnOf(e)));
+  table.addEventListener("focusout", () => light(null));
+  for (const frame of [window, table.closest(".scroll")]) frame.addEventListener("scroll", () => light(null), { passive: true }); // the tip does not follow
+  for (const rate of table.querySelectorAll("[data-part]")) rate.style.setProperty("--part", rate.dataset.part);
+  const button = $(".unfold"), hidden = table.querySelectorAll("th.easy").length;
+  button?.addEventListener("click", () => {
+    const open = table.classList.toggle("unfolded");
+    button.setAttribute("aria-pressed", String(open));
+    button.textContent = open ? "Replier les Tickets réussis partout" : `Montrer les ${hidden} Tickets réussis par toutes les variantes`;
+  });
+}
+
 function watchDraft(text) {
   const button = text.form.querySelector("button.main");
   const name = () => { button.textContent = text.value.trim() === text.dataset.proposal.trim() ? "Valider la réponse" : "Valider ma version"; };
@@ -237,5 +274,5 @@ if ($(".fresh")) {
 }
 if ($(".plan")) fillBar($(".plan"));
 const reopen = $(".graph [role=button]") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
-const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft]];
+const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft], [".marks", marks]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));
