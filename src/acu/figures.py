@@ -5,6 +5,7 @@ import csv
 import json
 from collections import defaultdict
 from pathlib import Path
+from math import comb
 from statistics import mean
 
 from acu.campaign import read_costs
@@ -125,6 +126,39 @@ def cost_tables(rows: list[dict], calls: list[dict], metrics: dict) -> str:
     return text
 
 
+def sign_test(better: int, worse: int) -> float:
+    """Two-sided exact sign test: the chance of a split at least this uneven if both variants were equal. Ties are left out."""
+    n = better + worse
+    return min(1.0, 2 * sum(comb(n, i) for i in range(min(better, worse) + 1)) / 2**n) if n else 1.0
+
+
+def compare_variants(rows: list[dict]) -> str:
+    """
+    Each variant against the previous one, Ticket by Ticket, in Markdown.
+
+    The runs of one Ticket are not independent, so the unit is the Ticket: its mean over the runs.
+    """
+    measures = {"success": "Succès", "bugs_found": "Bugs localisés", "error_types_found": "Types de bug justes"}
+    value = {"True": 1, "False": 0}
+    means = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        means[row["variant"]][row["ticket_id"]].append(row)
+    variants = list(variants_of(rows))
+    lines = []
+    for before, after in zip(variants, variants[1:]):
+        tickets = sorted(means[before].keys() & means[after].keys())
+        for measure, label in measures.items():
+            better = worse = 0
+            for ticket in tickets:
+                a, b = (mean(float(value.get(r[measure], r[measure])) for r in means[v][ticket]) for v in (before, after))
+                better += b > a
+                worse += b < a
+            lines.append([f"{before} → {after}", label, better, worse, len(tickets) - better - worse, f"{sign_test(better, worse):.2f}"])
+    text = "\n# Comparaisons Ticket par Ticket\n\nChaque variante contre la précédente. Un Ticket compte une fois, avec sa moyenne sur les lancers. "
+    text += "p est le test des signes exact, bilatéral : au-dessus de 0,05, l'écart peut venir du hasard.\n\n"
+    return text + markdown_table(["Comparaison", "Mesure", "Tickets meilleurs", "Tickets moins bons", "Tickets égaux", "p"], lines)
+
+
 def draw_figures(rows: list[dict], calls: list[dict], metrics: dict, out: Path) -> None:
     import matplotlib  # a development dependency: the image that processes Tickets does not have it
 
@@ -208,7 +242,7 @@ def main(argv: list[str] | None = None) -> None:
         metrics = json.loads((folder / "metrics.json").read_text(encoding="utf-8"))
         out = folder / "figures"
         out.mkdir(exist_ok=True)
-        (out / "couts.md").write_text(cost_tables(rows, calls, metrics), encoding="utf-8")
+        (out / "couts.md").write_text(cost_tables(rows, calls, metrics) + compare_variants(rows), encoding="utf-8")
         draw_figures(rows, calls, metrics, out)
     except (OSError, ValueError) as e:
         parser.error(str(e))

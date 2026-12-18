@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from acu.figures import cost_per_ticket, main, read_campaign, variants_of
+from acu.figures import compare_variants, cost_per_ticket, main, read_campaign, sign_test, variants_of
 
 
 def call(variant, run, ticket, tokens, ms, status="ok", step="diagnose"):
@@ -13,7 +13,11 @@ def call(variant, run, ticket, tokens, ms, status="ok", step="diagnose"):
 
 
 def result(variant, run, ticket, success, tokens, compute_s, calls):
-    return {"variant": variant, "run": run, "ticket_id": ticket, "success": success, "tokens": tokens, "compute_s": compute_s, "calls": calls}
+    found = 1 if success else 0
+    return {
+        "variant": variant, "run": run, "ticket_id": ticket, "success": success, "tokens": tokens, "compute_s": compute_s, "calls": calls,
+        "bugs_found": found, "error_types_found": found,
+    }  # fmt: skip
 
 
 CALLS = [
@@ -73,3 +77,15 @@ def test_missing_calls_are_refused(tmp_path, capsys):
     with pytest.raises(SystemExit):
         main([str(write(tmp_path, CALLS[:4]))])
     assert "costs.csv ne contient pas" in capsys.readouterr().err
+
+
+def test_sign_test_is_exact_and_ignores_ties():
+    assert sign_test(0, 0) == 1.0
+    assert sign_test(5, 0) == sign_test(0, 5) == 2 / 32
+    assert sign_test(3, 3) == 1.0
+
+
+def test_variants_compare_ticket_by_ticket(tmp_path):
+    table = compare_variants(read_campaign(write(tmp_path))[0])
+    # T-1 succeeds in 1 run of 2 with base, in 1 of 1 with tools: better. T-2 better too, T-3 equal.
+    assert "| base → tools | Succès | 2 | 0 | 1 | 0.50 |" in table
