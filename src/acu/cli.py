@@ -6,11 +6,12 @@ from pydantic import ValidationError
 
 from acu.campaign import collect_results, fill_memory, print_summary, run_campaign, summarize, write_results
 from acu.evaluate import load_cases
+from acu.folder import TicketFolder
 from acu.graph import missing_parts
 from acu.memory import FILE
 from acu.nodes.classify import origin_label
 from acu.nodes.critique import verdict
-from acu.process import configuration, process_ticket, resume_ticket, ticket_dir
+from acu.process import configuration, process_ticket, resume_ticket
 from acu.schemas import Decision, ReopenedProblem
 from acu.ticket import read_ticket
 
@@ -151,7 +152,7 @@ def run_review(args: argparse.Namespace) -> None:
     except (OSError, ValueError) as e:
         sys.exit(f"Reprise impossible : {e}")
 
-    out_dir = ticket_dir(args.ticket, args.out, args.variant, args.run)
+    out_dir = TicketFolder.at(args.out, args.variant, args.run, args.ticket).path
     if state["decision"] is None:  # still waiting: nothing was decided, or the Problèmes annexes were just treated
         print_ticket(state)
         print_choices(args, state, out_dir)

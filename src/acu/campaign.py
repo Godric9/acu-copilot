@@ -7,11 +7,12 @@ from pathlib import Path
 from statistics import mean, stdev
 
 from acu.evaluate import Case, score
+from acu.folder import TicketFolder
 from acu.graph import problem_records
 from acu.memory import CASES, keep_case
 from acu.model import ollama_chat
 from acu.nodes.critique import check_facts
-from acu.process import configuration, open_memory, process_ticket, ticket_dir
+from acu.process import configuration, open_memory, process_ticket
 from acu.schemas import Diagnostic
 from acu.tools import ToolClient
 
@@ -76,11 +77,7 @@ def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClie
 
 def load_observation(case: Case, out: Path, variant: str, run: int) -> dict | None:
     """Return the saved observation, or None when there is none or when the Ticket changed since."""
-    path = ticket_dir(case.ticket.id, out, variant, run) / "observation.json"
-    if not path.exists():
-        return None
-    observation = json.loads(path.read_text(encoding="utf-8"))
-    return observation if observation["sha256"] == case.sha256 else None
+    return TicketFolder.at(out, variant, run, case.ticket.id).observation(case.sha256)
 
 
 def last_attempts(calls: list[dict]) -> list[dict]:
@@ -117,9 +114,7 @@ def run_campaign(cases: list[Case], out: Path, variant: str, runs: int, chat=oll
                 raise ConnectionError(f"le serveur de modèle ne répond plus ({case.ticket.id})")
             if "sandbox unreachable" in observation["tools"]:  # without its tools, the variant is not the one measured
                 raise ConnectionError(f"la sandbox ne répond plus ({case.ticket.id})")
-            path = ticket_dir(case.ticket.id, out, variant, run) / "observation.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(observation, indent=2, ensure_ascii=False), encoding="utf-8")
+            TicketFolder.at(out, variant, run, case.ticket.id).write_observation(observation)
             verdict = "réussi" if score(case.truth, observation)["success"] else "échoué"
             print(f"{label}  {verdict}  {observation['latency_s']:.0f} s", flush=True)
 
