@@ -244,7 +244,7 @@ def campaign(tmp_path):
 
 def test_results_lead_to_the_processing(campaign):
     page = campaign.get("/resultats")
-    assert "base réussit" in page and 'href="/resultats/runs/essai/base/T-001"' in page
+    assert "base est la meilleure variante" in page and '<nav class="toc"' in page and 'href="/tickets?jeu=tickets"' in page and 'href="/resultats/runs/essai/base/T-001"' in page
     page = campaign.get("/resultats/runs/essai/base/T-001")
     assert "Réponse attendue" in page and "Bug localisé : my_strrev.c" in page and 'class="icon error"' in page and "data-moments=" in page
     assert "Rejet" in campaign.get("/resultats/runs/essai/base/T-002")

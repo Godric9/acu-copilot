@@ -258,6 +258,19 @@ function followMail(line) {
   source.addEventListener("done", () => { source.close(); location.reload(); });
 }
 
+// The report: the contents say which section is being read.
+function contents(toc) {
+  const links = new Map([...toc.querySelectorAll("a")].map((a) => [a.hash.slice(1), a]));
+  const seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      links.forEach((a) => a.removeAttribute("aria-current"));
+      links.get(entry.target.id)?.setAttribute("aria-current", "true");
+    }
+  }, { rootMargin: "0px 0px -70% 0px" });
+  links.forEach((_, id) => { const section = document.getElementById(id); if (section) seen.observe(section); });
+}
+
 function watchDraft(text) {
   const button = text.form.querySelector("button.main");
   const name = () => { button.textContent = text.value.trim() === text.dataset.proposal.trim() ? "Valider la réponse" : "Valider ma version"; };
@@ -299,6 +312,6 @@ if ($(".fresh")) {
 }
 if ($(".plan")) fillBar($(".plan"));
 const reopen = $(".graph [role=button]") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
-const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft], [".marks", marks]];
+const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft], [".marks", marks], [".toc", contents]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));
 document.querySelectorAll(".mails [data-live]").forEach(followMail);

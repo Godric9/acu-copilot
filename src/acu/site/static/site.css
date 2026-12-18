@@ -365,7 +365,26 @@ pre.sheet { margin: 0; font: 14px/22px var(--mono); white-space: pre-wrap; overf
 .metrics tr + tr > * { border-top: 1px solid var(--line); }
 .metrics small { color: var(--muted); font-size: 15px; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 24px; margin-top: 12px; }
+.figures figure { margin: 0; }
 .figures img { width: 100%; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.figures figcaption { margin-top: 8px; color: var(--soft); font-size: 14px; }
+.figures figcaption b { color: var(--ink); font-weight: 500; }
+.eyebrow { color: var(--accent-deep); font-size: 13px; font-weight: 500; }
+.report { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
+.toc { position: sticky; top: 24px; font-size: 14px; }
+.toc p { margin-bottom: 8px; color: var(--muted); }
+.toc ol { list-style: none; border-left: 1px solid var(--line); }
+.toc a { display: block; margin-left: -1px; padding: 4px 12px; border-left: 2px solid transparent; color: var(--soft); text-decoration: none; }
+.toc a:hover { color: var(--ink); }
+.toc a[aria-current] { border-left-color: var(--accent); color: var(--ink); font-weight: 500; }
+.report-body { display: grid; gap: 24px; min-width: 0; }
+.report-body section { scroll-margin-top: 24px; }
+.report-body h2 { margin-bottom: 8px; }
+.summary { max-width: 70ch; font-size: 17px; line-height: 1.65; }
+.report .key-figures { margin: 0; }
+.sets { list-style: none; display: grid; gap: 4px; margin-top: 8px; }
+.sets li { display: flex; gap: 12px; }
+.sets span { color: var(--muted); }
 
 /* The plan of the Agent: one task per Problem, a mark per step, a bar of the steps done */
 .plan { display: grid; gap: 12px; margin-top: 12px; padding: 16px 20px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
@@ -441,6 +460,8 @@ body:has(> .splash) { display: block; background: #1f1e1d; }
 }
 
 @media (max-width: 1100px) {
+  .report { grid-template-columns: minmax(0, 1fr); }
+  .toc { display: none; }
   .key { margin-left: 0; order: 4; }
   .tickets li { grid-template-columns: minmax(0, 1fr) auto; }
   .tickets .files { display: none; }

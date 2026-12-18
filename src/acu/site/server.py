@@ -382,7 +382,8 @@ class Site:
         opened = {(r["variant"], r["ticket_id"]) for r in rows if TicketFolder.at(folder, r["variant"], int(r["run"]), r["ticket_id"]).observation()}
         figures = [f for f in pages.FIGURES if (folder / "figures" / f"{f}.png").exists()]
         marks = pages.marks_html(rows, ("resultats", *name.split("/")), opened)
-        return HTMLResponse(pages.results_page(list(self.campaigns()), name, read_json(folder / "metrics.json"), marks, figures))
+        sets = {set_name: len(paths) for set_name, paths in self.sets().items()}
+        return HTMLResponse(pages.results_page(list(self.campaigns()), name, read_json(folder / "metrics.json"), marks, figures, sets))
 
     def figure(self, request: Request) -> Response:
         _, folder, _ = self.campaign(request)

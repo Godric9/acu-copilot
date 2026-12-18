@@ -76,7 +76,7 @@ def duration(seconds: float) -> str:
 def layout(title: str, body: str, current: str, inbox: str = "", bare: bool = False) -> str:
     """A page of the site. A bare page has only its body: no pages on the side, nothing to skip."""
     tabs = "".join(
-        f'<a href="{path}"{" aria-current=page" if name == current else ""}>{name}</a>' for path, name in (("/tickets", "Tickets"), ("/resultats", "Résultats"))
+        f'<a href="{path}"{" aria-current=page" if name == current else ""}>{name}</a>' for path, name in (("/tickets", "Tickets"), ("/resultats", "Rapport"))
     )
     return (
         '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -676,27 +676,68 @@ def marks_html(rows: list[dict], address: tuple[str, ...], opened: set[tuple[str
     )
 
 
-def results_page(campaigns: list[str], current: str, metrics: dict, marks: str, figures: list[str]) -> str:
+def percent(value: float) -> str:
+    return f"{value:.0%}".replace("%", " %")
+
+
+def summary_html(metrics: dict, best: str) -> str:
+    """The report in a few sentences, written from the means of metrics.json."""
+    first, m = next(iter(metrics)), metrics[best]
+    rate = lambda variant, key: (metrics[variant].get(key) or {}).get("mean")  # noqa: E731
+    said = [f"Sur {m['tickets']} Tickets annotés à la main et {m['runs']} lancers par variante, {escape(best)} est la meilleure variante : elle réussit {percent(rate(best, 'success_rate'))} des Tickets"]
+    said[0] += f", contre {percent(rate(first, 'success_rate'))} pour {escape(first)}, la variante de départ." if best != first else "."
+    if rate(best, "category_rate") is not None and rate(best, "location_rate") is not None:
+        said.append(
+            f"Elle range {percent(rate(best, 'category_rate'))} des Problèmes dans la bonne Catégorie "
+            f"et trouve la ligne fautive dans {percent(rate(best, 'location_rate'))} des cas."
+        )
+    if rate(best, "compute_s_per_ticket") is not None:
+        said.append(f"Un Ticket lui demande en moyenne {duration(rate(best, 'compute_s_per_ticket'))} de calcul.")
+    if rate(best, "leak_rate") is not None:
+        said.append("Aucune réponse ne donne la correction." if not rate(best, "leak_rate") else f"{percent(rate(best, 'leak_rate'))} des réponses donnent la correction.")
+    return f'<p class="summary">{" ".join(said)}</p>'
+
+
+REPORT = {"resume": "Résumé", "chiffres": "Chiffres clés", "reussites": "Réussites par Ticket", "variantes": "Variantes comparées", "figures": "Figures", "jeux": "Jeux de Tickets"}
+
+
+def results_page(campaigns: list[str], current: str, metrics: dict, marks: str, figures: list[str], sets: dict[str, int] | None = None) -> str:
+    """
+    The measurement report of one campaign, read from top to bottom, with its contents on the side.
+
+    <sets> gives the size of each set of Tickets that is not in the inbox: the report links to their lists.
+    """
     if not current:
-        empty = '<h1>Résultats</h1><p class="alert">Aucune campagne. Lance : uv run acu campaign data/tickets --out runs/campagne</p>'
-        return layout("Résultats", empty, "Résultats")
+        empty = '<h1>Rapport</h1><p class="alert">Aucune campagne. Lance : uv run acu campaign data/tickets --out runs/campagne</p>'
+        return layout("Rapport", empty, "Rapport")
     best = max(metrics, key=lambda v: metrics[v]["success_rate"]["mean"])
-    first = next(iter(metrics))
-    tickets, runs = metrics[best]["tickets"], metrics[best]["runs"]
-    said = f"{best} réussit {metrics[best]['success_rate']['mean']:.0%} des Tickets".replace("%", " %")
-    if best != first:
-        said += f", {first} {metrics[first]['success_rate']['mean']:.0%}".replace("%", " %")
     choice = "".join(f'<a href="/resultats/{escape(quote(name))}"{" aria-current=true" if name == current else ""}>{escape(name)}</a>' for name in campaigns)
-    pictures = "".join(f'<img src="/resultats/{escape(quote(current))}/figures/{name}.png" alt="{FIGURES[name]}" loading="lazy">' for name in figures)
-    body = (
-        f'<div class="head"><div><h1>{escape(said)}</h1><p class="lead">{tickets} Tickets annotés à la main, {runs} lancers par agent.</p></div></div>'
-        f'<div class="filters"><nav class="choice" aria-label="Campagne">{choice}</nav></div>{figures_html(metrics, best)}'
-        '<section class="sheet"><h2>Réussites par Ticket</h2><p class="meta">Une case donne le nombre de lancers réussis. '
-        f"Les Tickets les plus difficiles sont à gauche. Une case ouvre le traitement, le nom d'un Ticket compare la première et la dernière variante.</p>{marks}</section>"
-        f'<section class="sheet"><h2>Moyennes par lancer, avec l\'écart entre les lancers</h2>{metrics_html(metrics)}</section>'
-        + (f'<details><summary>Figures du rapport</summary><div class="figures">{pictures}</div></details>' if pictures else "")
+    pictures = "".join(
+        f'<figure><img src="/resultats/{escape(quote(current))}/figures/{name}.png" alt="{FIGURES[name]}" loading="lazy">'
+        f"<figcaption><b>Figure {n}.</b> {FIGURES[name]}</figcaption></figure>"
+        for n, name in enumerate(figures, start=1)
     )
-    return layout("Résultats", body, "Résultats")
+    sets = {name: count for name, count in (sets or {}).items() if name not in INBOX}
+    lists = "".join(f'<li><a href="/tickets?jeu={name}">{SETS[name]}</a><span>{count} Tickets</span></li>' for name, count in sets.items())
+    sections = {
+        "resume": summary_html(metrics, best),
+        "chiffres": figures_html(metrics, best),
+        "reussites": '<p class="meta">Une case donne le nombre de lancers réussis. Les Tickets les plus difficiles sont à gauche. '
+        f"Une case ouvre le traitement, le nom d'un Ticket compare la première et la dernière variante.</p>{marks}",
+        "variantes": f'<p class="meta">Moyennes par lancer, avec l\'écart entre les lancers.</p>{metrics_html(metrics)}',
+        "figures": f'<div class="figures">{pictures}</div>' if pictures else "",
+        "jeux": f'<p class="meta">Les Tickets mesurés, hors de la boîte de réception.</p><ul class="sets">{lists}</ul>' if lists else "",
+    }
+    shown = {key: html for key, html in sections.items() if html}
+    toc = "".join(f'<li><a href="#{key}">{REPORT[key]}</a></li>' for key in shown)
+    body = (
+        f'<div class="head"><div><p class="eyebrow">Rapport de mesure</p><h1>Campagne {escape(current)}</h1></div></div>'
+        f'<div class="filters"><nav class="choice" aria-label="Campagne">{choice}</nav></div>'
+        f'<div class="report"><nav class="toc" aria-label="Sommaire"><p>Sommaire</p><ol>{toc}</ol></nav><div class="report-body">'
+        + "".join(f'<section class="sheet" id="{key}" aria-labelledby="{key}-titre"><h2 id="{key}-titre">{REPORT[key]}</h2>{html}</section>' for key, html in shown.items())
+        + "</div></div>"
+    )
+    return layout("Rapport", body, "Rapport")
 
 
 def checks_html(truths: list[ExpectedProblem], checks: list[dict], found: int, netiquette: tuple[list[str], list[str]], leak: bool) -> str:
