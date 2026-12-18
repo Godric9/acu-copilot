@@ -5,16 +5,13 @@ T-001-R1 is the first Réouverture of T-001. Its history is read from the output
 of T-001, found by Ticket id: no login, no mail, no code and no trace is kept here.
 """
 
-import json
-import re
-from pathlib import Path
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import BaseModel
 
+from acu.folder import REOPENING, TicketFolder
 from acu.schemas import Category, ErrorType, Problem, ReopenedProblem, Ticket
 
-REOPENING = re.compile(r"(.+)-R([1-9]\d*)")
 
 
 class KnownProblem(BaseModel):
@@ -42,57 +39,51 @@ def original_id(ticket_id: str) -> str | None:
     return match[1] if match else None
 
 
-def earlier_folders(folder: Path) -> list[Path]:
-    """The output folders of the original Ticket and of its earlier Réouvertures, oldest first, when they end with a validated reply."""
-    match = REOPENING.fullmatch(folder.name)
-    if not match:
-        return []
-    names = [match[1], *(f"{match[1]}-R{n}" for n in range(1, int(match[2])))]
-    return [f for name in names if (f := folder.with_name(name)) and (f / "draft.md").exists()]
-
-
-def load_history(folder: Path) -> History | None:
+def load_history(folder: TicketFolder) -> History | None:
     """
-    Build the summary for the Réouverture whose outputs go in <folder>. No model call.
+    Build the summary for the Réouverture whose outputs go in this folder. No model call.
 
     None when the original Ticket has no validated reply in this variant and run.
     """
-    earlier = earlier_folders(folder)
-    if not earlier or earlier[0].name != original_id(folder.name):
+    earlier = folder.earlier()
+    if not earlier or earlier[0].ticket_id != original_id(folder.ticket_id):
         return None
     known, replies = [], []
     for past in earlier:
-        for record in json.loads((past / "problems.json").read_text(encoding="utf-8")):
-            if "origin" in record and record["origin"] is None and not record["treat"]:
+        contents = past.read()
+        for record in contents.problems:
+            p = record.problem
+            origin = p.origin if isinstance(p, ReopenedProblem) else None
+            if isinstance(p, ReopenedProblem) and p.is_side and not p.treat:
                 continue  # a Problème annexe sent to a new Ticket
-            place = record["diagnostic"] or {}
+            place = record.diagnostic.model_dump() if record.diagnostic else {}
             problem = KnownProblem(
-                summary=record["summary"], category=record["category"], failed_test=record["failed_test"],
+                summary=p.summary, category=p.category, failed_test=p.failed_test,
                 **{key: place.get(key) for key in ("file", "function", "line", "error_type")},
             )  # fmt: skip
-            if 1 <= (record.get("origin") or 0) <= len(known):
-                known[record["origin"] - 1] = problem
+            if 1 <= (origin or 0) <= len(known):
+                known[origin - 1] = problem
             else:
                 known.append(problem)
-        replies.append((past / "draft.md").read_text(encoding="utf-8").strip())
+        replies.append(contents.draft)
     return History(problems=known, replies=replies)
 
 
-def with_earlier_files(ticket: Ticket, folder: Path, serializer) -> Ticket:
+def with_earlier_files(ticket: Ticket, folder: TicketFolder, serializer) -> Ticket:
     """
     Return the Ticket with the code of the last mail that had some, when this one attaches no .c file.
 
     "I do not understand your answer" comes without attachment, and the code is still the one to read.
     The old trace comes along only if there is no new one.
     """
-    for past in reversed(earlier_folders(folder)):
+    for past in reversed(folder.earlier()):
         if ticket.code_files:
             break
-        if not (past / "checkpoint.sqlite").exists():
+        if not past.checkpoint.exists():
             continue
-        with SqliteSaver.from_conn_string(str(past / "checkpoint.sqlite")) as saver:
+        with SqliteSaver.from_conn_string(str(past.checkpoint)) as saver:
             saver.serde = serializer
-            saved = saver.get_tuple({"configurable": {"thread_id": past.name}})
+            saved = saver.get_tuple({"configurable": {"thread_id": past.ticket_id}})
         if saved and (old := saved.checkpoint["channel_values"]["ticket"]).code_files:
             ticket = ticket.model_copy(update={"code_files": old.code_files, "trace": ticket.trace or old.trace})
     return ticket

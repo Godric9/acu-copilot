@@ -9,6 +9,7 @@ from acu.campaign import collect_results, run_campaign
 from acu.cli import main, process_ticket, resume_ticket
 from acu.evaluate import ExpectedProblem, Truth, load_cases, score
 from acu.graph import missing_parts
+from acu.folder import TicketFolder
 from acu.history import load_history, original_id
 from acu.netiquette import check
 from acu.nodes.draft import NEW_TICKET, REDIRECTION
@@ -75,7 +76,7 @@ def test_reopening_starts_from_the_summary(answered):
 
 
 def test_summary_has_no_login(answered):
-    history = load_history(answered / "base" / "run1" / "T-001-R1")
+    history = load_history(TicketFolder(answered / "base" / "run1" / "T-001-R1"))
     assert [p.function for p in history.problems] == ["my_strrev"] and history.replies == [DRAFT["message"]]
     assert "login" not in history.model_dump_json().lower()
 
@@ -174,7 +175,7 @@ def test_history_follows_the_last_reopening(answered):
     moved = {**DIAGNOSTIC, "line": 20}
     process(answered, "T-001-R1", REVIEW_OK, TWO, json.dumps(moved), json.dumps(AGAIN))
     resume(answered, "treat_side", json.dumps(SIDE_DIAGNOSTIC), json.dumps(SIDE_REPLY))
-    folder = answered / "base" / "run1" / "T-001-R2"
+    folder = TicketFolder(answered / "base" / "run1" / "T-001-R2")
     assert len(load_history(folder).replies) == 1  # R1 is not validated yet
     resume(answered, "approve")
     history = load_history(folder)

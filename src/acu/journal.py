@@ -110,8 +110,3 @@ class Journal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-    def write_markdown(self) -> None:
-        """Write journal.md next to the JSONL file, from the events logged so far."""
-        events = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines()]
-        self.path.with_suffix(".md").write_text(render_journal(self.ticket_id, events), encoding="utf-8")

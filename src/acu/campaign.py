@@ -65,7 +65,7 @@ def observe(case: Case, out: Path, variant: str, run: int, chat, tools: ToolClie
     if state:
         observation["netiquette"] = [v.rule for v in state["violations"]]
         observation["review"] = [f.rule for f in state["review"].failures] if state["review"] else []
-        observation["problems"] = problem_records(state)
+        observation["problems"] = [record.line() for record in problem_records(state)]
         observation["revisions"] = state["revisions"]
         observation["plan"] = [f"{s.action} {s.problem}" for s in state["plan"].steps] if state["plan"] else []
         observation["plan_source"], observation["plans_refused"] = state["plan_source"], state["plans_refused"]

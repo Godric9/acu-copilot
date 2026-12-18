@@ -1,8 +1,8 @@
-import json
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.store.base import BaseStore
 
+from acu.folder import ProblemRecord, TicketFolder
 from acu.history import original_id
 from acu.journal import Journal
 from acu.model import ModelClient
@@ -56,9 +56,7 @@ def make_reject_node(journal: Journal):
     """Build the node that writes the Rejet nétiquette and ends the processing."""
 
     def reject(state: TicketState) -> dict:
-        out_dir = state["out_dir"]
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "rejection.md").write_text(rejection_message(state["violations"]) + "\n", encoding="utf-8")
+        TicketFolder(state["out_dir"]).write_rejection(rejection_message(state["violations"]))
         journal.event("reject", "ok", summary="rejection.md écrit, arrêt avant tout appel au modèle")
         return {}
 
@@ -104,27 +102,17 @@ def missing_parts(state: TicketState) -> list[str]:
     return missing
 
 
-def problem_records(state: TicketState) -> list[dict]:
-    """Each Problem with its Diagnostic and its critique, null when not needed or failed: every run has the same keys."""
+def problem_records(state: TicketState) -> list[ProblemRecord]:
+    """Each Problem with its Diagnostic and its critique, None when not needed or failed."""
     critiques = state["critiques"] or [None] * len(state["problems"])
-    return [
-        {**p.model_dump(), "diagnostic": d.model_dump() if d else None, "critique": c.model_dump() if c else None}
-        for p, d, c in zip(state["problems"], state["diagnostics"], critiques)
-    ]
+    return [ProblemRecord(p, d, c) for p, d, c in zip(state["problems"], state["diagnostics"], critiques)]
 
 
 def make_prepare_node(journal: Journal):
     """Build the node that writes what the Assistant reads before deciding. Nothing here is a final reply."""
 
     def prepare(state: TicketState) -> dict:
-        out_dir = state["out_dir"]
-        out_dir.mkdir(parents=True, exist_ok=True)
-        review = state["review"]
-        (out_dir / "netiquette_review.json").write_text(
-            review.model_dump_json(indent=2) if review else "null", encoding="utf-8"
-        )
-        (out_dir / "problems.json").write_text(json.dumps(problem_records(state), indent=2, ensure_ascii=False), encoding="utf-8")
-        (out_dir / "proposal.md").write_text(state["draft"].message + "\n", encoding="utf-8")
+        TicketFolder(state["out_dir"]).write_proposal(state["review"], problem_records(state), state["draft"].message)
         if missing := missing_parts(state):
             journal.event("prepare", "partial", summary=f"résultat partiel, à reprendre à la main : {', '.join(missing)}")
         else:
@@ -157,13 +145,13 @@ def make_write_node(journal: Journal, store: BaseStore | None = None):
     """
 
     def write(state: TicketState) -> dict:
-        out_dir, decision = state["out_dir"], state["decision"]
-        (out_dir / "decision.json").write_text(decision.model_dump_json(indent=2), encoding="utf-8")
+        folder, decision = TicketFolder(state["out_dir"]), state["decision"]
         if decision.action == "reject":
+            folder.write_decision(decision, None)
             journal.event("write", "ok", summary="decision.json écrit, aucun Brouillon final")
             return {}
         message = decision.message if decision.action == "edit" else state["draft"].message
-        (out_dir / "draft.md").write_text(message.rstrip("\n") + "\n", encoding="utf-8")
+        folder.write_decision(decision, message)
         cases = validated_replies(state, message) if store is not None else []
         for number, reply in cases:
             keep_case(store, state["ticket"], number, state["diagnostics"][number - 1], reply)

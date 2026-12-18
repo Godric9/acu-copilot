@@ -7,9 +7,9 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.store.sqlite import SqliteStore
 from langgraph.types import Command
 
+from acu.folder import TicketFolder
 from acu.graph import build_graph
 from acu.history import History, KnownProblem, load_history, with_earlier_files
-from acu.journal import Journal
 from acu.memory import FILE, ValidatedCase
 from acu.model import ModelClient, ollama_chat
 from acu.netiquette import Violation
@@ -26,10 +26,6 @@ STATE_TYPES = [
 ]
 # The configurations to compare. Each one adds a pattern to the previous one.
 CONFIGURATIONS = ("base", "tools", "critique", "planner", "memory")
-OUTPUTS = [
-    "checkpoint.sqlite", "checkpoint.sqlite-wal", "checkpoint.sqlite-shm", "journal.jsonl", "journal.md",
-    "netiquette_review.json", "problems.json", "proposal.md", "decision.json", "draft.md", "rejection.md", "observation.json",
-]
 
 
 def configuration(variant: str) -> str:
@@ -43,11 +39,6 @@ def configuration(variant: str) -> str:
     if not match or match[1] not in CONFIGURATIONS:
         raise ValueError(f"variante inconnue : {variant} (attendu : {' ou '.join(CONFIGURATIONS)}, puis -nom si besoin)")
     return match[1]
-
-
-def ticket_dir(ticket_id: str, out: Path, variant: str, run: int) -> Path:
-    """Return <out>/<variant>/run<run>/<ticket id>, so runs and variants never overwrite each other."""
-    return out / variant / f"run{run}" / ticket_id
 
 
 def serializer() -> JsonPlusSerializer:
@@ -64,10 +55,9 @@ def open_memory(out: Path):
 
 
 @contextmanager
-def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: bool, chat, tools: ToolClient | None):
+def open_graph(folder: TicketFolder, out: Path, variant: str, run: int, auto_approve: bool, chat, tools: ToolClient | None):
     """Open the graph of one Ticket with its saved state, and render the Journal on the way out, even after a crash."""
-    ticket_id = out_dir.name
-    journal = Journal(out_dir / "journal.jsonl", ticket_id)
+    journal = folder.journal()
     # Nothing connects to the sandbox before the first tool call.
     level = CONFIGURATIONS.index(configuration(variant))
     tools = (tools or ToolClient()) if level >= CONFIGURATIONS.index("tools") else None
@@ -75,16 +65,16 @@ def open_graph(out_dir: Path, out: Path, variant: str, run: int, auto_approve: b
     planner = level >= CONFIGURATIONS.index("planner")
     memory = level >= CONFIGURATIONS.index("memory")
     client = ModelClient(out / "costs.csv", journal, variant=variant, run=run, chat=chat)
-    with SqliteSaver.from_conn_string(str(out_dir / "checkpoint.sqlite")) as saver, (
+    with SqliteSaver.from_conn_string(str(folder.checkpoint)) as saver, (
         open_memory(out) if memory or not auto_approve else nullcontext()
     ) as store:
         saver.serde = serializer()
         try:
             graph = build_graph(client, journal, auto_approve, saver, tools, critique, planner, store, memory)
-            yield graph, {"configurable": {"thread_id": ticket_id}}
+            yield graph, {"configurable": {"thread_id": folder.ticket_id}}
         finally:
             if journal.path.exists():
-                journal.write_markdown()
+                folder.write_journal_markdown()
 
 
 def process_ticket(
@@ -108,16 +98,14 @@ def process_ticket(
     The Réouverture T-001-R1 starts from the summary of T-001, found in the same variant and run.
     costs.csv is shared in <out>: its rows carry variant and run.
     """
-    out_dir = ticket_dir(ticket.id, out, variant, run)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for name in OUTPUTS:  # a rerun replaces its outputs: an old draft.md would look validated
-        (out_dir / name).unlink(missing_ok=True)
+    folder = TicketFolder.at(out, variant, run, ticket.id)
+    folder.clear()  # a rerun replaces its outputs
     state = {
-        "ticket": with_earlier_files(ticket, out_dir, serializer()), "history": load_history(out_dir), "violations": [], "review": None, "problems": [],
+        "ticket": with_earlier_files(ticket, folder, serializer()), "history": load_history(folder), "violations": [], "review": None, "problems": [],
         "plan": None, "plan_source": "", "plans_refused": 0, "steps_done": 0, "tool_runs": [], "diagnostics": [],
-        "recalled": [], "replies": [], "critiques": [], "revisions": 0, "draft": None, "decision": None, "out_dir": out_dir,
+        "recalled": [], "replies": [], "critiques": [], "revisions": 0, "draft": None, "decision": None, "out_dir": folder.path,
     }
-    with open_graph(out_dir, out, variant, run, auto_approve, chat, tools) as (graph, config):
+    with open_graph(folder, out, variant, run, auto_approve, chat, tools) as (graph, config):
         return graph.invoke(state, config)
 
 
@@ -139,10 +127,10 @@ def resume_ticket(
     Raises:
         ValueError: the Ticket is unknown, or it is not waiting for a Decision.
     """
-    out_dir = ticket_dir(ticket_id, out, variant, run)
-    if not (out_dir / "checkpoint.sqlite").exists():  # connecting would create an empty file
-        raise ValueError(f"aucun Ticket traité dans {out_dir}")
-    with open_graph(out_dir, out, variant, run, False, chat, tools) as (graph, config):
+    folder = TicketFolder.at(out, variant, run, ticket_id)
+    if not folder.checkpoint.exists():  # connecting would create an empty file
+        raise ValueError(f"aucun Ticket traité dans {folder.path}")
+    with open_graph(folder, out, variant, run, False, chat, tools) as (graph, config):
         snapshot = graph.get_state(config)
         if snapshot.next != ("validate",):
             raise ValueError(f"{ticket_id} n'attend pas de décision : il est déjà décidé, rejeté ou interrompu")
@@ -151,4 +139,4 @@ def resume_ticket(
         if decision.action == "treat_side" and not any(p.is_waiting() for p in snapshot.values["problems"]):
             raise ValueError(f"{ticket_id} n'a pas de Problème annexe à traiter")
         # out_dir again: the Ticket may have been processed from another folder, or in the container.
-        return graph.invoke(Command(resume=decision, update={"out_dir": out_dir}), config)
+        return graph.invoke(Command(resume=decision, update={"out_dir": folder.path}), config)

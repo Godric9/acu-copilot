@@ -196,7 +196,7 @@ class Site:
         """One Ticket. After a refused Decision, the page comes back with the reason and the text that was typed."""
         name, paths, path, agent, folder = self.asked(request)
         sent, state, job = ticket_at(path), self.state(folder), self.jobs.get(folder)
-        ticket = with_earlier_files(sent, folder.path, serializer())  # the code that the Agent reads
+        ticket = with_earlier_files(sent, folder, serializer())  # the code that the Agent reads
         events = folder.events() if state != "new" else []
         contents = folder.read() if state not in ("new", "running") else Contents(status="new")  # a running Agent may be writing a file
         crash = str(job.exception()) if job and job.done() and job.exception() else ""
