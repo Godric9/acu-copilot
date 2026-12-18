@@ -16,11 +16,11 @@ from acu.netiquette import check
 from acu.folder import ProblemRecord, TicketFolder
 from acu.schemas import Critique, Diagnostic, Problem
 from acu.site import pages
-from acu.site.server import create_app, next_node
+from acu.site.server import create_app, next_node, revisions
 from acu.ticket import read_ticket
 from acu.tools import ToolClient
 from test_classification import classify, problem
-from test_critique import START, verdict
+from test_critique import LEAK, START, run, verdict
 from test_investigate import COMPILED, ToolServer
 from test_process_ticket import CLASSIFY_TRACE, DIAGNOSTIC, DRAFT, REVIEW_OK, FakeServer
 from test_reopening import REOPENED, SIDE_DIAGNOSTIC, SIDE_REPLY
@@ -79,6 +79,15 @@ def test_each_node_of_the_graph_tells_what_it_did(tmp_path):
 def test_the_tickets_of_the_set_stay_beside_the_open_one(tmp_path):
     inbox = re.search(r'<nav class="inbox".*?</nav>', Visitor(tmp_path).get(f"{T001}?agent=critique")).group()
     assert 'href="/tickets/exemples/T-002?agent=critique"' in inbox and re.search(r'T-001\?agent=critique" aria-current=page', inbox)
+
+
+def test_a_draft_refused_by_the_critique_is_shown_beside_the_rewritten_one(tmp_path):
+    *_, out_dir, _ = run(tmp_path, *START[:3], json.dumps(DIAGNOSTIC), LEAK, verdict(gives_fix=True), json.dumps(DRAFT), verdict())
+    found = revisions(TicketFolder(out_dir))
+    assert [(r["problem"], r["before"], r["after"]) for r in found] == [(1, json.loads(LEAK)["message"], DRAFT["message"])]
+    shown = pages.revision_html(found[0])
+    assert f"<del>{html.escape(json.loads(LEAK)['message'])}</del>" in shown and "refusé, donne la correction" in shown
+    assert revisions(TicketFolder(tmp_path / "nothing")) == []
 
 
 def test_a_changed_draft_is_an_edit(tmp_path):

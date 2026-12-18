@@ -243,6 +243,11 @@ pre.sheet { margin: 0; font: 14px/22px var(--mono); white-space: pre-wrap; overf
 .checks .icon { margin-top: 3px; }
 .work .letter { margin-top: 12px; }
 
+.revision { display: grid; gap: 8px; padding-left: 16px; border-left: 3px solid var(--red); }
+.revision .label { color: var(--soft); font-weight: 500; }
+.revision del { color: var(--red); text-decoration-color: rgb(180 35 44 / 60%); }
+.revision ins { text-decoration: none; background: var(--accent-wash); }
+
 .journal { border-top: 1px solid var(--line); padding-top: 8px; }
 .journal .meta { margin-top: 16px; }
 .steps li { display: grid; grid-template-columns: 18px 248px minmax(0, 1fr) auto; gap: 4px 12px; padding: 5px 0; align-items: start; }

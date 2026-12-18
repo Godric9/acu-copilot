@@ -193,6 +193,24 @@ def problem_html(number: int, record: ProblemRecord, ticket: Ticket, configurati
     return f'<section class="problem" data-after="classify">{"".join(parts)}</section>'
 
 
+def sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.?!])\s+", text.strip()) if s]
+
+
+def revision_html(revision: dict) -> str:
+    """A Draft refused by the Critique, then rewritten. The sentences that changed are marked, struck out on the refused side."""
+    before, after = sentences(revision["before"]), sentences(revision["after"])
+    refused = " ".join(f'<del>{escape(s)}</del>' if s not in after else escape(s) for s in before)
+    rewritten = " ".join(f"<ins>{escape(s)}</ins>" if s not in before else escape(s) for s in after)
+    critique = revision["critique"]
+    return (
+        f'<section class="revision" data-after="critique"><h3>Révision du problème {revision["problem"]}</h3>'
+        f'<p class="rule">La Critique a refusé le premier Brouillon : {verdict(critique)}. {escape(critique.reason)}</p>'
+        f'<p class="label">Brouillon refusé</p><p class="sheet letter refused">{refused}</p>'
+        f'<p class="label">Brouillon réécrit</p><p class="sheet letter">{rewritten}</p></section>'
+    )
+
+
 def steps_html(events: list[dict]) -> str:
     """One line per event, with the time since the first one: the Journal is in UTC, not in local time."""
     rows = []
@@ -302,7 +320,8 @@ def decision_html(action: str, proposal: str, records: list[ProblemRecord], type
 
 
 def work_html(
-    ticket: Ticket, configuration: str, state: str, contents: Contents, events: list[dict], action: str, crash: str = "", typed: str | None = None, error: str = ""
+    ticket: Ticket, configuration: str, state: str, contents: Contents, events: list[dict], action: str, crash: str = "", typed: str | None = None, error: str = "",
+    revisions: list[dict] = (),
 ) -> str:  # fmt: skip
     """What the Agent found and answered, and what the Assistant has to do now. <contents> is the Dossier du Ticket."""
     records = contents.problems
@@ -328,6 +347,7 @@ def work_html(
             for f in (contents.review.failures if contents.review else [])
         ]
         parts += [problem_html(number, record, ticket, configuration) for number, record in enumerate(records, start=1)]
+        parts += [revision_html(revision) for revision in revisions]
     if state == "waiting":
         parts.append(decision_html(action, contents.proposal, records, typed, rejecting=bool(error) and typed is None))
     if state == "decided" and contents.decision.action == "reject":
@@ -489,7 +509,7 @@ def checks_html(truths: list[ExpectedProblem], checks: list[dict], found: int, n
 
 def outcome_page(
     ticket: Ticket, address: tuple[str, ...], configuration: str, runs: dict[int, bool], run: int, events: list[dict], moments: list[dict],
-    observation: dict, truths: list[ExpectedProblem], checks: str, near: tuple[str | None, str | None],
+    observation: dict, truths: list[ExpectedProblem], checks: str, near: tuple[str | None, str | None], details: str = "", revisions: list[dict] = (),
 ) -> str:  # fmt: skip
     """One Ticket of a campaign, read only: what the Agent answered, against the annotated truth."""
     campaign, variant = "/".join(address[:2]), address[2]
@@ -500,9 +520,10 @@ def outcome_page(
     )
     controls = f'<div class="choose"><nav class="choice" aria-label="Lancer">{links}</nav></div>'
     now = moments[-1] if moments else moment([], configuration, None)
-    band = agent_html(configuration, now, controls, player_html(moments) if moments else "", "-R" in ticket.id)
+    band = agent_html(configuration, now, controls, player_html(moments) if moments else "", "-R" in ticket.id, details)
     records = [ProblemRecord.from_line(line) for line in observation["problems"]]
     parts = "".join(problem_html(number, record, ticket, configuration) for number, record in enumerate(records, start=1))
+    parts += "".join(revision_html(revision) for revision in revisions)
     reply = f'<div data-after="draft">{letter_html(observation["draft"])}</div>' if observation["draft"] else ""
     crash = f'<p class="alert error">{icon("error")}Panne : {escape(observation["error"])}</p>' if observation["error"] else ""
     body = (

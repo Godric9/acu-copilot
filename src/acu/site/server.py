@@ -93,6 +93,32 @@ def next_node(folder: TicketFolder, variant: str) -> str | None:
     return following[0] if following else None
 
 
+def revisions(folder: TicketFolder) -> list[dict]:
+    """
+    The Drafts that the Critique refused, each with the reason and the reply written after it.
+
+    The Dossier du Ticket keeps only the last Draft: the earlier ones are in the history of the checkpoint, read only.
+    """
+    try:
+        with closing(sqlite3.connect(f"file:{quote(str(folder.checkpoint))}?mode=ro", uri=True, check_same_thread=False)) as connection:
+            saver = SqliteSaver(connection)
+            saver.serde = serializer()
+            saved = [c.checkpoint["channel_values"] for c in saver.list({"configurable": {"thread_id": folder.ticket_id}})]
+    except sqlite3.Error:
+        return []
+    rounds = []  # the replies and the verdicts, each time the Critique judged
+    for values in reversed(saved):
+        critiques = values.get("critiques") or []
+        if any(critiques) and (not rounds or rounds[-1][1] != critiques):
+            rounds.append((values["replies"], critiques))
+    found = []
+    for (replies, critiques), (later, _) in zip(rounds, rounds[1:]):
+        for i, critique in enumerate(critiques):
+            if critique and not critique.accepted and later[i] != replies[i]:
+                found.append({"problem": i + 1, "before": replies[i], "after": later[i], "critique": critique})
+    return found
+
+
 @cache
 def read_once(path: Path, modified: int) -> Ticket:
     return read_ticket(path)
@@ -231,7 +257,10 @@ class Site:
             + warning
             + pages.agent_html(agent, now, controls, below, bool(original), pages.details_html(events, agent, self.calls(), now["nodes"]))
             + f'<div class="split">{pages.sent_html(ticket, contents.problems, agent, earlier=ticket != sent)}'
-            + pages.work_html(ticket, agent, state, contents, events, pages.link(*address, "decision", agent=agent), crash, typed, error)
+            + pages.work_html(
+                ticket, agent, state, contents, events, pages.link(*address, "decision", agent=agent), crash, typed, error,
+                revisions(folder) if state in ("waiting", "decided") else [],
+            )  # fmt: skip
             + "</div>"
             + (pages.journal_html(events, self.cost(folder, events), state in ("rejected", "stopped")) if state != "new" else "")
         )
@@ -346,6 +375,7 @@ class Site:
         ticket, truth = found
         events = source.events()
         agent = configuration(variant)
+        moments = replay(events, agent) if events else []
         checks = pages.checks_html(
             truth.problems, match_problems(truth.problems, observation["problems"], observation["draft"] or ""), len(observation["problems"]),
             (truth.netiquette, observation["netiquette"]), bool(score(truth, observation)["leaks_found"]),
@@ -354,7 +384,10 @@ class Site:
         near = tuple(pages.link("resultats", *name.split("/"), variant, n) if n else None for n in neighbors(ids, ticket_id))
         address = (*name.split("/"), variant, ticket_id)
         return HTMLResponse(
-            pages.outcome_page(ticket, address, agent, runs, int(chosen), events, replay(events, agent) if events else [], observation, truth.problems, checks, near)
+            pages.outcome_page(
+                ticket, address, agent, runs, int(chosen), events, moments, observation, truth.problems, checks, near,
+                pages.details_html(events, agent, {c["call_id"]: c for c in read_costs(folder)}, moments[-1]["nodes"]) if events else "", revisions(source),
+            )  # fmt: skip
         )
 
 
