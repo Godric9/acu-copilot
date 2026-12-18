@@ -229,7 +229,7 @@ class Site:
         body = (
             pages.head_html([("Tickets", "/"), (pages.SETS[name], f"/?jeu={name}"), (path.stem, "")], ticket.subject, f"{path.stem}, de {ticket.sender}", before, following)
             + warning
-            + pages.agent_html(agent, now, controls, below, bool(original))
+            + pages.agent_html(agent, now, controls, below, bool(original), pages.details_html(events, agent, self.calls(), now["nodes"]))
             + f'<div class="split">{pages.sent_html(ticket, contents.problems, agent, earlier=ticket != sent)}'
             + pages.work_html(ticket, agent, state, contents, events, pages.link(*address, "decision", agent=agent), crash, typed, error)
             + "</div>"
@@ -238,9 +238,13 @@ class Site:
         inbox = pages.inbox_html(name, self.rows(paths), path.stem, agent)
         return HTMLResponse(pages.layout(path.stem, body, "Tickets", inbox), status_code=422 if error else 200)
 
+    def calls(self) -> dict[str, dict]:
+        """The model calls of costs.csv, by call id."""
+        return {c["call_id"]: c for c in read_costs(self.out)}
+
     def cost(self, folder: TicketFolder, events: list[dict]) -> str:
         ids = {e["call_id"] for e in events if e["call_id"]}
-        calls = [c for c in read_costs(self.out) if c["call_id"] in ids]
+        calls = [c for c in self.calls().values() if c["call_id"] in ids]
         tokens, seconds = sum(int(c["total_tokens"]) for c in calls), sum(int(c["latency_ms"]) for c in calls) / 1000
         return f"{len(calls)} appels au modèle, {tokens} tokens, {pages.duration(seconds)} de calcul, fichiers dans {folder.path}"
 
@@ -295,6 +299,7 @@ class Site:
                     shown = (waiting, len(events), active)
                     since = (datetime.now(timezone.utc) - datetime.fromisoformat(events[-1]["timestamp"])).total_seconds() if events else 0
                     now = {**moment(events, agent, active), "waiting": waiting, "since": since, "steps": pages.steps_html(events)}
+                    now["details"] = pages.details_html(events, agent, self.calls(), now["nodes"])
                     yield f"data: {json.dumps(now)}\n\n"
                 else:
                     yield ": \n\n"  # a closed page is only noticed when something is sent

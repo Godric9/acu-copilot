@@ -68,6 +68,14 @@ def test_process_then_validate(tmp_path):
     assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/")
 
 
+def test_each_node_of_the_graph_tells_what_it_did(tmp_path):
+    page = Visitor(tmp_path, *FIRST).process()
+    diagnose = re.search(r'<section class="detail" id="etape-diagnose".*?</section>', page).group()
+    assert "ligne 18" in diagnose and "tokens" in diagnose and "Appel au modèle" in diagnose
+    assert "Étape pas encore passée" in re.search(r'id="etape-write".*?</section>', page).group()
+    assert 'aria-controls="etape-diagnose"' in page
+
+
 def test_the_tickets_of_the_set_stay_beside_the_open_one(tmp_path):
     inbox = re.search(r'<nav class="inbox".*?</nav>', Visitor(tmp_path).get(f"{T001}?agent=critique")).group()
     assert 'href="/tickets/exemples/T-002?agent=critique"' in inbox and re.search(r'T-001\?agent=critique" aria-current=page', inbox)

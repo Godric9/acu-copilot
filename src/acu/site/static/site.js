@@ -32,6 +32,8 @@ function follow(panel) {
     draw(moment);
     said.textContent = moment.said;
     $("#steps").innerHTML = moment.steps; // built and escaped by the server
+    $("#details").innerHTML = moment.details;
+    reopen();
     const active = $('[data-state="active"]');
     if (active && moment.doing !== shown) keepInView(active);
     shown = moment.doing;
@@ -45,6 +47,34 @@ function follow(panel) {
 function keepInView(node) {
   const frame = node.closest(".scroll"), box = node.getBoundingClientRect(), view = frame.getBoundingClientRect();
   if (box.left < view.left || box.right > view.right) frame.scrollLeft += box.left - view.left - view.width / 2 + box.width / 2;
+}
+
+// --- the steps of the graph: a node opens what it did, Escape closes it, the address keeps it ---
+
+function choose() {
+  const nodes = [...document.querySelectorAll(".graph [data-node]")];
+  let open = null;
+  function show(name) {
+    open = name;
+    for (const section of document.querySelectorAll(".detail")) section.hidden = section.id !== `etape-${name}`;
+    for (const node of nodes) node.setAttribute("aria-expanded", String(node.dataset.node === name));
+    history.replaceState(null, "", name ? `#etape-${name}` : location.pathname + location.search);
+  }
+  for (const node of nodes) {
+    node.addEventListener("click", () => show(open === node.dataset.node ? null : node.dataset.node));
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); node.dispatchEvent(new MouseEvent("click")); }
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !open) return;
+    const was = nodes.find((node) => node.dataset.node === open);
+    show(null);
+    was.focus();
+  });
+  const asked = location.hash.match(/^#etape-(\w+)$/);
+  if (asked && document.getElementById(`etape-${asked[1]}`)) show(asked[1]);
+  return () => { if (open) show(open); };
 }
 
 // --- a past processing, played again ---
@@ -114,5 +144,6 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("submit", (e) => setTimeout(() => e.target.querySelectorAll("button").forEach((b) => { b.disabled = true; })));
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
+const reopen = $(".graph") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
 const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));

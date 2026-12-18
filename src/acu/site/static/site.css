@@ -149,6 +149,20 @@ kbd { font: 500 13px/20px var(--mono); padding: 1px 6px; border: 1px solid var(-
 .graph [data-state="error"] rect { stroke: var(--red); fill: var(--red-wash); }
 .graph [data-state="active"] rect { stroke: var(--accent); stroke-width: 2.5; fill: var(--accent-wash); }
 .graph [data-state="active"] text { fill: var(--accent); }
+.graph .node { cursor: pointer; outline: none; }
+.graph .node:hover rect { stroke-width: 2.5; }
+.graph .node:focus-visible rect, .graph .node[aria-expanded="true"] rect { stroke: var(--ink); stroke-width: 3; }
+.hint { color: var(--muted); font-size: 15px; text-align: center; }
+.agent:has(.detail:not([hidden])) .hint { display: none; }
+.detail { display: grid; gap: 8px; margin-top: 8px; padding: 16px 20px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; animation: rise 160ms var(--ease); }
+.detail .role { color: var(--soft); }
+.role span { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 4px; font-size: 14px; }
+.role .model { background: var(--model); }
+.role .code { background: var(--code); }
+.role .human { background: var(--human); }
+.steps small { display: block; color: var(--muted); font-size: 14px; line-height: 20px; }
+.steps .none { display: block; color: var(--muted); }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 .live [data-state="active"] rect, .agent:has(.live) [data-state="active"] rect { stroke-dasharray: 10 6; animation: march 900ms linear infinite; }
 @keyframes march { to { stroke-dashoffset: -16; } }
 

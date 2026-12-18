@@ -20,7 +20,7 @@ from acu.model import MODEL
 from acu.netiquette import FUZZY_RULES, split_subject
 from acu.nodes.critique import verdict
 from acu.schemas import Diagnostic, Ticket
-from acu.site.progress import graph_svg, moment, node_of, step_name
+from acu.site.progress import CODE, LABELS, graph_svg, moment, node_of, shape, step_name
 from acu.ticket import failed_tests
 
 SETS = {"exemples": "Exemples", "reouvertures": "Réouvertures", "dev": "Jeu de réglage", "tickets": "Jeu de mesure"}
@@ -205,6 +205,58 @@ def steps_html(events: list[dict]) -> str:
     return f'<ol class="steps">{"".join(rows)}</ol>'
 
 
+ROLES = {
+    "read": "lit le mail, le code joint et la trace de la moulinette",
+    "netiquette": "vérifie les règles de forme du mail qu'un programme peut contrôler",
+    "netiquette_review": "juge les règles de forme qui demandent de lire le mail",
+    "classify": "range chaque Problème dans une Catégorie",
+    "plan": "choisit les étapes à suivre pour chaque Problème",
+    "execute": "suit le plan : compile, exécute, puis cherche la ligne fautive",
+    "investigate": "compile et exécute le code de l'élève dans un conteneur isolé",
+    "diagnose": "cherche la ligne fautive et le type de bug",
+    "recall": "cherche des cas proches déjà validés par un Assistant",
+    "draft": "écrit un indice qui mène l'élève à la ligne, sans donner la correction",
+    "critique": "relit le Brouillon et le refuse s'il donne la correction",
+    "prepare": "range le Brouillon et les Problèmes pour l'Assistant",
+    "validate": "l'Assistant valide, modifie ou rejette le Brouillon",
+    "write": "écrit la réponse envoyée à l'élève",
+    "reject": "répond que le mail ne respecte pas la nétiquette",
+}
+WHO = {"model": "Appel au modèle", "code": "Code", "human": "Décision humaine"}
+
+
+def details_html(events: list[dict], configuration: str, calls: dict[str, dict], states: dict[str, str]) -> str:
+    """
+    What happened at each node, shown when the node is chosen on the graph.
+
+    The time of a step is the time since the event before it. <calls> are the rows of costs.csv, by call id.
+    """
+    times = [datetime.fromisoformat(e["timestamp"]) for e in events]
+    sections = []
+    for node in shape(configuration)[0]:
+        rows = []
+        for i, e in enumerate(events):
+            if node_of(e["step"], configuration) != node:
+                continue
+            call = calls.get(e["call_id"] or "")
+            facts = (
+                f'{int(call["total_tokens"])} tokens, {escape(call["model"])}, réponse en {duration(int(call["latency_ms"]) / 1000)}' if call else ""
+            )
+            took = (times[i] - times[i - 1]).total_seconds() if i else 0
+            rows.append(
+                f'<li>{icon(e["status"], STATES[e["status"]])}<b>{escape(step_name(e["step"]))}</b>'
+                f'<span>{escape(e["summary"] or "")}{f"<small>{facts}</small>" if facts else ""}</span><time>{duration(took)}</time></li>'
+            )
+        if not rows:
+            rows.append(f'<li class="none">{"Étape sautée dans ce traitement" if states.get(node) == "skipped" else "Étape pas encore passée"}</li>')
+        kind = "code" if node in CODE else "human" if node == "validate" else "model"
+        sections.append(
+            f'<section class="detail" id="etape-{node}" aria-label="Étape {LABELS[node]}" hidden><h3>{LABELS[node]}</h3>'
+            f'<p class="role"><span class="{kind}">{WHO[kind]}</span> {escape(ROLES[node])}</p><ol class="steps">{"".join(rows)}</ol></section>'
+        )
+    return "".join(sections)
+
+
 def player_html(moments: list[dict]) -> str:
     """The controls that show a past processing again. It always says that it is a replay, and how fast."""
     total = moments[-1]["at"]
@@ -218,11 +270,12 @@ def player_html(moments: list[dict]) -> str:
     )
 
 
-def agent_html(configuration: str, now: dict, controls: str, below: str, reopened: bool = False) -> str:
-    """The band with the graph: what starts the Agent above, the live line or the replay below."""
+def agent_html(configuration: str, now: dict, controls: str, below: str, reopened: bool = False, details: str = "") -> str:
+    """The band with the graph: what starts the Agent above, the live line or the replay below. A node opens its <details>."""
     key = '<p class="key"><span class="model">appel au modèle</span><span class="code">code</span><span class="human">décision humaine</span></p>'
     drawing = f'<div class="scroll" tabindex="0" role="region" aria-label="Graphe de l\'agent">{graph_svg(configuration, now, reopened)}</div>'
-    return f'<section class="agent" aria-label="Agent"><div class="controls">{controls}{key}</div>{drawing}{below}</section>'
+    hint = '<p class="hint">Choisir une étape du graphe pour voir ce qu\'elle a fait</p>' if details else ""
+    return f'<section class="agent" aria-label="Agent"><div class="controls">{controls}{key}</div>{drawing}{hint}<div id="details">{details}</div>{below}</section>'
 
 
 def agents_html(address: tuple[str, ...], current: str) -> str:

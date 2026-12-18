@@ -161,10 +161,11 @@ def graph_svg(configuration: str, now: dict, reopened: bool) -> str:
         radius = {"code": 4, "human": 4, "model": HEIGHT / 2}[kind]
         x, y = at[node]
         parts.append(
-            f'<g class="node {kind}" data-node="{node}" data-state="{now["nodes"][node]}" transform="translate({x} {y})"">'
+            f'<g class="node {kind}" data-node="{node}" data-state="{now["nodes"][node]}" transform="translate({x} {y})" '
+            f'role="button" tabindex="0" aria-controls="etape-{node}" aria-expanded="false" aria-label="{escape(LABELS[node])}">'
             f'<rect x="{-WIDTH / 2}" y="{-HEIGHT / 2}" width="{WIDTH}" height="{HEIGHT}" rx="{radius}"/>'
             f'<text text-anchor="middle" y="5">{escape(LABELS[node])}</text></g>'
         )
     width = max(x for x, _ in at.values()) + WIDTH / 2 + 2
     height = ROWS[1] + HEIGHT / 2 + 62
-    return f'<svg class="graph" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="Étapes de l\'agent {configuration}">{"".join(parts)}</svg>'
+    return f'<svg class="graph" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="group" aria-label="Étapes de l\'agent {configuration}">{"".join(parts)}</svg>'
