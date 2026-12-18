@@ -14,7 +14,9 @@ LABELS = {
     "write": "Réponse", "reject": "Rejet",
 }  # fmt: skip
 CODE = ("read", "netiquette", "recall", "prepare", "write", "reject")  # no model call in these
-STEP, WIDTH, HEIGHT, MIDDLE = 112, 88, 36, 66  # the drawing, in SVG units
+STEP, WIDTH, HEIGHT = 120, 96, 40  # the drawing, in SVG units
+ROWS = (70, 186)  # the middle of each row: understand the Ticket, then answer it
+SHIFT = 2  # the answer row starts under the third node, so that the Rejet fits under the Nétiquette
 
 
 def agent_graph(configuration: str, saver=None):
@@ -104,23 +106,43 @@ def replay(events: list[dict], configuration: str, waiting: bool = False) -> lis
     return moments
 
 
-def edge_svg(source: str, target: str, x: dict[str, float], order: list[str], walked: bool) -> str:
-    """A straight line to the next node, an arc above to skip nodes, an arc below to come back."""
-    top, bottom = MIDDLE - HEIGHT / 2, MIDDLE + HEIGHT / 2
-    a, b = x[source], x[target]
-    gap = order.index(target) - order.index(source) if target != "reject" else None
-    if gap is None:
-        line, head = f"M{a} {bottom}V{bottom + 27}", (a, bottom + 34, 90)
-    elif gap == 1:
-        line, head = f"M{a + WIDTH / 2} {MIDDLE}H{b - WIDTH / 2 - 7}", (b - WIDTH / 2, MIDDLE, 0)
-    elif gap == 0:
-        line, head = f"M{a + 14} {top}C{a + 26} {top - 30} {a - 26} {top - 30} {a - 14} {top - 7}", (a - 14, top, 90)
-    elif gap > 1:
-        rise = min(22 + 6 * gap, 44)
-        line, head = f"M{a + 20} {top}C{a + 32} {top - rise} {b - 32} {top - rise} {b - 20} {top - 7}", (b - 20, top, 90)
+def places(configuration: str) -> dict[str, tuple[float, float]]:
+    """
+    Where each node is drawn. Two rows, so that the graph stays readable on one screen:
+    the steps up to the Diagnostic, then from the Draft to the answer. The Rejet sits under the Nétiquette.
+    """
+    nodes, _ = shape(configuration)
+    order = [n for n in nodes if n != "reject"]
+    split = order.index("draft")
+    cells = {n: (i, 0) for i, n in enumerate(order[:split])} | {n: (SHIFT + i, 1) for i, n in enumerate(order[split:])}
+    cells["reject"] = (cells["netiquette"][0], 1)
+    return {n: (WIDTH / 2 + 2 + column * STEP, ROWS[row]) for n, (column, row) in cells.items()}
+
+
+def edge_svg(source: str, target: str, at: dict[str, tuple[float, float]], walked: bool) -> str:
+    """
+    In a row: a straight line to the next node, an arc above to skip nodes, an arc below to come back.
+    Between the rows: a curve from the bottom of one node to the top of the other.
+    """
+    (a, ya), (b, yb) = at[source], at[target]
+    top, bottom = ya - HEIGHT / 2, ya + HEIGHT / 2
+    if ya != yb:
+        down = yb > ya
+        start, end = (bottom, yb - HEIGHT / 2) if down else (top, yb + HEIGHT / 2)
+        middle, tip = (start + end) / 2, end - 7 if down else end + 7
+        line, head = f"M{a} {start}C{a} {middle} {b} {middle} {b} {tip}", (b, end, 90 if down else -90)
     else:
-        fall = min(22 + 8 * -gap, 58)
-        line, head = f"M{a - 20} {bottom}C{a - 32} {bottom + fall} {b + 32} {bottom + fall} {b + 20} {bottom + 7}", (b + 20, bottom, -90)
+        gap = round((b - a) / STEP)
+        if gap == 1:
+            line, head = f"M{a + WIDTH / 2} {ya}H{b - WIDTH / 2 - 7}", (b - WIDTH / 2, ya, 0)
+        elif gap == 0:
+            line, head = f"M{a + 14} {top}C{a + 26} {top - 30} {a - 26} {top - 30} {a - 14} {top - 7}", (a - 14, top, 90)
+        elif gap > 1:
+            rise = min(22 + 6 * gap, 44)
+            line, head = f"M{a + 20} {top}C{a + 32} {top - rise} {b - 32} {top - rise} {b - 20} {top - 7}", (b - 20, top, 90)
+        else:
+            fall = min(22 + 8 * -gap, 58)
+            line, head = f"M{a - 20} {bottom}C{a - 32} {bottom + fall} {b + 32} {bottom + fall} {b + 20} {bottom + 7}", (b + 20, bottom, -90)
     hx, hy, turn = head
     return (
         f'<g class="edge{" walked" if walked else ""}" data-edge="{source}-{target}"><path class="line" d="{line}"/>'
@@ -131,19 +153,18 @@ def edge_svg(source: str, target: str, x: dict[str, float], order: list[str], wa
 def graph_svg(configuration: str, now: dict, reopened: bool) -> str:
     """The whole graph. The way back from the Assistant only exists in a Réouverture: it is drawn there only."""
     nodes, edges = shape(configuration)
-    order = [n for n in nodes if n != "reject"]
-    x = {n: WIDTH / 2 + 2 + i * STEP for i, n in enumerate(order)}
-    x["reject"] = x["netiquette"]
+    at = places(configuration)
     drawn = [(a, b) for a, b in edges if reopened or a != "validate" or b == "write"]
-    parts = [edge_svg(a, b, x, order, f"{a}-{b}" in now["walked"]) for a, b in drawn]
+    parts = [edge_svg(a, b, at, f"{a}-{b}" in now["walked"]) for a, b in drawn]
     for node in nodes:
-        y = MIDDLE + HEIGHT + 34 if node == "reject" else MIDDLE
         kind = "code" if node in CODE else "human" if node == "validate" else "model"
         radius = {"code": 4, "human": 4, "model": HEIGHT / 2}[kind]
+        x, y = at[node]
         parts.append(
-            f'<g class="node {kind}" data-node="{node}" data-state="{now["nodes"][node]}" transform="translate({x[node]} {y})">'
+            f'<g class="node {kind}" data-node="{node}" data-state="{now["nodes"][node]}" transform="translate({x} {y})"">'
             f'<rect x="{-WIDTH / 2}" y="{-HEIGHT / 2}" width="{WIDTH}" height="{HEIGHT}" rx="{radius}"/>'
-            f'<text text-anchor="middle" y="4.5">{escape(LABELS[node])}</text></g>'
+            f'<text text-anchor="middle" y="5">{escape(LABELS[node])}</text></g>'
         )
-    width = len(order) * STEP - (STEP - WIDTH) + 4
-    return f'<svg class="graph" viewBox="0 0 {width} 158" width="{width}" height="158" role="img" aria-label="Étapes de l\'agent {configuration}">{"".join(parts)}</svg>'
+    width = max(x for x, _ in at.values()) + WIDTH / 2 + 2
+    height = ROWS[1] + HEIGHT / 2 + 62
+    return f'<svg class="graph" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="Étapes de l\'agent {configuration}">{"".join(parts)}</svg>'
