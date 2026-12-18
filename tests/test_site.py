@@ -200,7 +200,7 @@ def test_the_live_view_follows_the_agent(tmp_path):
     threading.Timer(1, go.set).start()
     sent = visitor.client.get(f"{T001}/direct?agent=base").text
     moments = [json.loads(line[6:]) for line in sent.splitlines() if line.startswith("data: {")]
-    assert moments[0]["nodes"]["netiquette_review"] == "active" and moments[0]["doing"] and "<li>" in moments[0]["steps"]
+    assert moments[0]["nodes"]["netiquette_review"] == "active" and moments[0]["doing"] and "<li class=" in moments[0]["steps"]
     assert sent.endswith("event: done\ndata: \n\n")
 
 

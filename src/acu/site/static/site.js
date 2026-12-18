@@ -183,7 +183,7 @@ function replay(panel) {
     if (placed.has(place)) continue;
     placed.add(place);
     const tick = document.createElement("span");
-    tick.title = moment.said;
+    tick.dataset.said = moment.said; // shown above the mark on hover
     tick.style.left = `calc(8px + (100% - 16px) * ${share})`;
     tick.addEventListener("click", () => { if (playing !== null) stop(); show(moment.at); stop(); });
     ticks.append(tick);
@@ -263,12 +263,27 @@ document.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "r" && reject) { e.preventDefault(); reject.open = true; $("#comment").focus(); }
 });
 
+// The code of a file, copied as it was sent; the button says it worked.
+document.addEventListener("click", async (e) => {
+  const button = e.target.closest("button.copy");
+  if (!button) return;
+  try { await navigator.clipboard.writeText(button.dataset.copy); button.textContent = "Copié"; }
+  catch { button.textContent = "Copie impossible"; }
+  setTimeout(() => { button.textContent = "Copier"; }, 1600);
+});
+
 // A second click must not send the form twice.
 document.addEventListener("submit", (e) => setTimeout(() => e.target.querySelectorAll("button").forEach((b) => { b.disabled = true; })));
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
 // Just after a Decision: the next Ticket is one key away, and a reload does not announce it again.
 if ($(".fresh")) {
+  // A short toast says what was done; the banner stays on the page. The banner already speaks to screen readers.
+  const toast = Object.assign(document.createElement("p"), { className: "toast", textContent: $(".fresh span").textContent.split(".")[0] });
+  toast.setAttribute("aria-hidden", "true");
+  document.body.append(toast);
+  setTimeout(() => toast.classList.add("gone"), 3200);
+  toast.addEventListener("transitionend", () => toast.remove());
   $(".fresh .button")?.focus();
   history.replaceState(null, "", location.href.replace(/&fait=1/, ""));
 }

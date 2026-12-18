@@ -7,6 +7,7 @@ forbids inline scripts (see server.HEADERS), so a forgotten escape could not run
 
 import json
 import re
+from difflib import SequenceMatcher
 from datetime import datetime
 from html import escape
 from urllib.parse import quote
@@ -107,7 +108,7 @@ def c_lines(code: str) -> list[str]:
     return "".join([*parts, escape(code[end:])]).split("\n")
 
 
-def code_html(code: str, notes: list[Diagnostic], truths: list[ExpectedProblem] = (), after: str = "") -> str:
+def code_html(code: str, notes: list[Diagnostic], truths: list[ExpectedProblem] = (), after: str = "", name: str = "") -> str:
     """
     The code with its line numbers, and each Diagnostic written in red under the line it names.
 
@@ -124,7 +125,15 @@ def code_html(code: str, notes: list[Diagnostic], truths: list[ExpectedProblem] 
             f'<div class="note bug" data-after="{after}"><i></i><p><b>{escape(d.error_type)}</b> {escape(d.explanation)}</p></div>' for d in here
         ]
         rows += [f'<div class="note truth"><i></i><p><b>Réponse attendue</b> {escape(p.error_type)}, {escape(p.function)}</p></div>' for p in expected]
-    return f'<div class="sheet listing" tabindex="0" role="region" aria-label="Code">{"".join(rows)}</div>'
+    listing = f'<div class="sheet listing" tabindex="0" role="region" aria-label="Code">{"".join(rows)}</div>'
+    if not name:
+        return listing
+    count = len(code.split("\n"))
+    bar = (
+        f'<p class="file-bar"><b>{escape(name)}</b><span>{count} ligne{"s" if count > 1 else ""}</span>'
+        f'<button type="button" class="copy" data-copy="{escape(code)}">Copier</button></p>'
+    )
+    return f'<div class="file">{bar}{listing}</div>'
 
 
 def tests_html(trace: str) -> str:
@@ -161,7 +170,7 @@ def sent_html(ticket: Ticket, records: list[ProblemRecord], configuration: str, 
     note = '<p class="meta">Mail sans pièce jointe : ce code vient du mail précédent</p>' if earlier else ""
     panels = {"Mail": letter_html(ticket.body)}
     for name, code in ticket.code_files.items():
-        panels[name] = note + code_html(code, [d for d in found if d.file == name], [p for p in truths if p.file == name], after)
+        panels[name] = note + code_html(code, [d for d in found if d.file == name], [p for p in truths if p.file == name], after, name)
     if ticket.trace:
         table = tests_html(ticket.trace)
         panels["Trace"] = f'{table}<details{"" if table else " open"}><summary>Trace complète</summary><pre class="sheet">{escape(ticket.trace)}</pre></details>'
@@ -200,29 +209,46 @@ def sentences(text: str) -> list[str]:
 
 
 def revision_html(revision: dict) -> str:
-    """A Draft refused by the Critique, then rewritten. The sentences that changed are marked, struck out on the refused side."""
+    """A Draft refused by the Critique, then rewritten, as a diff of sentences: what went out, what came in, what stayed."""
     before, after = sentences(revision["before"]), sentences(revision["after"])
-    refused = " ".join(f'<del>{escape(s)}</del>' if s not in after else escape(s) for s in before)
-    rewritten = " ".join(f"<ins>{escape(s)}</ins>" if s not in before else escape(s) for s in after)
+    rows, gone, new = [], 0, 0
+    for op, i, j, k, m in SequenceMatcher(a=before, b=after, autojunk=False).get_opcodes():
+        if op == "equal":
+            rows += [f'<li class="same"><span class="sign" aria-hidden="true"></span><span>{escape(t)}</span></li>' for t in before[i:j]]
+            continue
+        rows += [f'<li class="del"><span class="sign" aria-hidden="true">−</span><del>{escape(t)}</del></li>' for t in before[i:j]]
+        rows += [f'<li class="ins"><span class="sign" aria-hidden="true">+</span><ins>{escape(t)}</ins></li>' for t in after[k:m]]
+        gone, new = gone + j - i, new + m - k
     critique = revision["critique"]
+    count = f'{gone} phrase{"s" if gone > 1 else ""} retirée{"s" if gone > 1 else ""}, {new} ajoutée{"s" if new > 1 else ""}'
     return (
         f'<section class="revision" data-after="critique"><h3>Problème {revision["problem"]}, révision {revision["round"]}</h3>'
         f'<p class="rule">Critique : {verdict(critique)}. {escape(critique.reason)}</p>'
-        f'<p class="label">Brouillon refusé</p><p class="sheet letter refused">{refused}</p>'
-        f'<p class="label">Brouillon réécrit</p><p class="sheet letter">{rewritten}</p></section>'
+        f'<div class="diff"><p class="diff-head"><b>Brouillon</b><span>{count}</span></p><ol>{"".join(rows)}</ol></div></section>'
     )
 
 
+def step_row(e: dict, time: str, facts: str = "") -> str:
+    """
+    One event as a card on a rail: what ran, who did it, what it said, when.
+
+    A step with a model call is the model's; the Assistant decides in validate; everything else is code.
+    """
+    kind = "human" if e["step"] in ("validate", "side") else "model" if e.get("call_id") else "code"
+    return (
+        f'<li class="{kind} {e["status"]}"><span class="rail">{icon(e["status"], STATES[e["status"]])}</span><div class="card">'
+        f'<p><b>{escape(step_name(e["step"]))}</b><em class="kind">{SHORT[kind]}</em><time>{time}</time></p>'
+        f'<span>{escape(e["summary"] or "")}{f"<small>{facts}</small>" if facts else ""}</span></div></li>'
+    )
+
+
+SHORT = {"model": "modèle", "code": "code", "human": "Assistant"}
+
+
 def steps_html(events: list[dict]) -> str:
-    """One line per event, with the time since the first one: the Journal is in UTC, not in local time."""
-    rows = []
+    """One card per event, with the time since the first one: the Journal is in UTC, not in local time."""
     times = [datetime.fromisoformat(e["timestamp"]) for e in events]
-    for e, time in zip(events, times):
-        rows.append(
-            f'<li>{icon(e["status"], STATES[e["status"]])}<b>{escape(step_name(e["step"]))}</b><span>{escape(e["summary"] or "")}</span>'
-            f"<time>{duration((time - times[0]).total_seconds())}</time></li>"
-        )
-    return f'<ol class="steps">{"".join(rows)}</ol>'
+    return f'<ol class="steps">{"".join(step_row(e, duration((time - times[0]).total_seconds())) for e, time in zip(events, times))}</ol>'
 
 
 # --- the plan of the Agent, as a list of tasks ------------------------------
@@ -334,10 +360,7 @@ def details_html(events: list[dict], configuration: str, calls: dict[str, dict],
                 f'{int(call["total_tokens"])} tokens, {escape(call["model"])}, réponse en {duration(int(call["latency_ms"]) / 1000)}' if call else ""
             )
             took = (times[i] - times[i - 1]).total_seconds() if i else 0
-            rows.append(
-                f'<li>{icon(e["status"], STATES[e["status"]])}<b>{escape(step_name(e["step"]))}</b>'
-                f'<span>{escape(e["summary"] or "")}{f"<small>{facts}</small>" if facts else ""}</span><time>{duration(took)}</time></li>'
-            )
+            rows.append(step_row(e, duration(took), facts))
         if not rows:
             rows.append(f'<li class="none">{"Étape sautée dans ce traitement" if states.get(node) == "skipped" else "Étape pas encore passée"}</li>')
         kind = "code" if node in CODE else "human" if node == "validate" else "model"
