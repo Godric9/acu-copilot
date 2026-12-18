@@ -88,7 +88,7 @@ def test_the_tickets_of_the_set_stay_beside_the_open_one(tmp_path):
 def test_a_draft_refused_by_the_critique_is_shown_beside_the_rewritten_one(tmp_path):
     *_, out_dir, _ = run(tmp_path, *START[:3], json.dumps(DIAGNOSTIC), LEAK, verdict(gives_fix=True), json.dumps(DRAFT), verdict())
     found = revisions(TicketFolder(out_dir))
-    assert [(r["problem"], r["before"], r["after"]) for r in found] == [(1, json.loads(LEAK)["message"], DRAFT["message"])]
+    assert [(r["problem"], r["round"], r["before"], r["after"]) for r in found] == [(1, 1, json.loads(LEAK)["message"], DRAFT["message"])]
     shown = pages.revision_html(found[0])
     assert f"<del>{html.escape(json.loads(LEAK)['message'])}</del>" in shown and "refusé, donne la correction" in shown
     assert revisions(TicketFolder(tmp_path / "nothing")) == []
@@ -238,7 +238,7 @@ def test_two_variants_side_by_side(campaign, tmp_path):
     write_results(rows, summarize(rows), folder)
     assert 'href="/resultats/runs/essai/comparer/T-001?a=base&amp;b=base-tri&amp;lancer=1"' in campaign.client.get("/resultats/runs/essai/base/T-001").text
     page = campaign.get("/resultats/runs/essai/comparer/T-001?a=base&b=base-tri&lancer=1")
-    assert page.count('class="graph"') == 2 and "échoué" in page and "réussi" in page and page.count(DRAFT["message"]) == 2
+    assert 'role="button"' not in page and page.count('class="graph"') == 2 and "échoué" in page and "réussi" in page and page.count(DRAFT["message"]) == 2
     for query in ("a=perdu", "lancer=2", "b=base&lancer=x"):
         assert campaign.client.get(f"/resultats/runs/essai/comparer/T-001?{query}").status_code == 404
 

@@ -204,8 +204,8 @@ def revision_html(revision: dict) -> str:
     rewritten = " ".join(f"<ins>{escape(s)}</ins>" if s not in before else escape(s) for s in after)
     critique = revision["critique"]
     return (
-        f'<section class="revision" data-after="critique"><h3>Révision du problème {revision["problem"]}</h3>'
-        f'<p class="rule">La Critique a refusé le premier Brouillon : {verdict(critique)}. {escape(critique.reason)}</p>'
+        f'<section class="revision" data-after="critique"><h3>Problème {revision["problem"]}, révision {revision["round"]}</h3>'
+        f'<p class="rule">Critique : {verdict(critique)}. {escape(critique.reason)}</p>'
         f'<p class="label">Brouillon refusé</p><p class="sheet letter refused">{refused}</p>'
         f'<p class="label">Brouillon réécrit</p><p class="sheet letter">{rewritten}</p></section>'
     )
@@ -294,7 +294,7 @@ def player_html(moments: list[dict]) -> str:
 def agent_html(configuration: str, now: dict, controls: str, below: str, reopened: bool = False, details: str = "") -> str:
     """The band with the graph: what starts the Agent above, the live line or the replay below. A node opens its <details>."""
     key = '<p class="key"><span class="model">appel au modèle</span><span class="code">code</span><span class="human">décision humaine</span></p>'
-    drawing = f'<div class="scroll" tabindex="0" role="region" aria-label="Graphe de l\'agent">{graph_svg(configuration, now, reopened)}</div>'
+    drawing = f'<div class="scroll" tabindex="0" role="region" aria-label="Graphe de l\'agent">{graph_svg(configuration, now, reopened, bool(details))}</div>'
     hint = '<p class="hint">Choisir une étape du graphe pour voir ce qu\'elle a fait</p>' if details else ""
     return f'<section class="agent" aria-label="Agent"><div class="controls">{controls}{key}</div>{drawing}{hint}<div id="details">{details}</div>{below}</section>'
 
@@ -561,7 +561,7 @@ def compare_page(address: tuple[str, ...], variants: list[str], chosen: tuple[st
         head = f'<h2 class="side-name">{choice(index)}<span class="outcome">{verdict_}</span></h2>'
         calls, seconds = len(side["observation"]["calls"]), side["observation"]["latency_s"]
         graphs.append(
-            f'<section class="agent compared">{head}<div class="scroll">{graph_svg(side["agent"], now, "-R" in ticket.id)}</div>'
+            f'<section class="agent compared">{head}<div class="scroll">{graph_svg(side["agent"], now, "-R" in ticket.id, choosable=False)}</div>'
             f'<p class="meta">{calls} appels au modèle, {duration(seconds)} de calcul, '
             f'<a href="{link("resultats", *address[:2], side["variant"], ticket.id, lancer=run)}">voir le traitement</a></p></section>'
         )

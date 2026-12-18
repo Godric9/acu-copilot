@@ -115,7 +115,8 @@ def revisions(folder: TicketFolder) -> list[dict]:
     for (replies, critiques), (later, _) in zip(rounds, rounds[1:]):
         for i, critique in enumerate(critiques):
             if critique and not critique.accepted and later[i] != replies[i]:
-                found.append({"problem": i + 1, "before": replies[i], "after": later[i], "critique": critique})
+                done = sum(r["problem"] == i + 1 for r in found)
+                found.append({"problem": i + 1, "round": done + 1, "before": replies[i], "after": later[i], "critique": critique})
     return found
 
 

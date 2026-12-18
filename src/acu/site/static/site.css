@@ -160,7 +160,8 @@ kbd { font: 500 13px/20px var(--mono); padding: 1px 6px; border: 1px solid var(-
 .graph .node:focus-visible rect, .graph .node[aria-expanded="true"] rect { stroke: var(--ink); stroke-width: 3; }
 .hint { color: var(--muted); font-size: 15px; text-align: center; }
 .agent:has(.detail:not([hidden])) .hint { display: none; }
-.detail { display: grid; gap: 8px; margin-top: 8px; padding: 16px 20px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; animation: rise 160ms var(--ease); }
+.detail { display: grid; gap: 8px; margin-top: 8px; padding: 16px 20px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.detail.opened { animation: rise 160ms var(--ease); }
 .detail .role { color: var(--soft); }
 .role span { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 4px; font-size: 14px; }
 .role .model { background: var(--model); }

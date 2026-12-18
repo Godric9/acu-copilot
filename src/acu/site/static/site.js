@@ -52,12 +52,14 @@ function keepInView(node) {
 // --- the steps of the graph: a node opens what it did, Escape closes it, the address keeps it ---
 
 function choose() {
-  const nodes = [...document.querySelectorAll(".graph [data-node]")];
+  const nodes = [...document.querySelectorAll(".graph [data-node][role=button]")];
   let open = null;
   function show(name) {
+    const opening = name && name !== open; // the live view puts the same panel back: no animation then
     open = name;
     for (const section of document.querySelectorAll(".detail")) section.hidden = section.id !== `etape-${name}`;
     for (const node of nodes) node.setAttribute("aria-expanded", String(node.dataset.node === name));
+    if (opening) document.getElementById(`etape-${name}`).classList.add("opened");
     history.replaceState(null, "", name ? `#etape-${name}` : location.pathname + location.search);
   }
   for (const node of nodes) {
@@ -171,6 +173,6 @@ if ($(".fresh")) {
   $(".fresh .button")?.focus();
   history.replaceState(null, "", location.href.replace(/&fait=1/, ""));
 }
-const reopen = $(".graph") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
+const reopen = $(".graph [role=button]") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
 const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));

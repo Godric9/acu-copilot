@@ -150,19 +150,23 @@ def edge_svg(source: str, target: str, at: dict[str, tuple[float, float]], walke
     )
 
 
-def graph_svg(configuration: str, now: dict, reopened: bool) -> str:
-    """The whole graph. The way back from the Assistant only exists in a Réouverture: it is drawn there only."""
+def graph_svg(configuration: str, now: dict, reopened: bool, choosable: bool = True) -> str:
+    """
+    The whole graph. The way back from the Assistant only exists in a Réouverture: it is drawn there only.
+
+    A choosable node is a button that opens the panel of its step, when the page has one.
+    """
     nodes, edges = shape(configuration)
     at = places(configuration)
     drawn = [(a, b) for a, b in edges if reopened or a != "validate" or b == "write"]
     parts = [edge_svg(a, b, at, f"{a}-{b}" in now["walked"]) for a, b in drawn]
     for node in nodes:
         kind = "code" if node in CODE else "human" if node == "validate" else "model"
+        button = f' role="button" tabindex="0" aria-controls="etape-{node}" aria-expanded="false" aria-label="{escape(LABELS[node])}"'
         radius = {"code": 4, "human": 4, "model": HEIGHT / 2}[kind]
         x, y = at[node]
         parts.append(
-            f'<g class="node {kind}" data-node="{node}" data-state="{now["nodes"][node]}" transform="translate({x} {y})" '
-            f'role="button" tabindex="0" aria-controls="etape-{node}" aria-expanded="false" aria-label="{escape(LABELS[node])}">'
+            f'<g class="node {kind}" data-node="{node}" data-state="{now["nodes"][node]}" transform="translate({x} {y})"{button if choosable else ""}>'
             f'<rect x="{-WIDTH / 2}" y="{-HEIGHT / 2}" width="{WIDTH}" height="{HEIGHT}" rx="{radius}"/>'
             f'<text text-anchor="middle" y="5">{escape(LABELS[node])}</text></g>'
         )
