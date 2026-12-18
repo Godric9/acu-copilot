@@ -465,3 +465,16 @@ function edges(box) {
   new ResizeObserver(update).observe(box);
 }
 document.querySelectorAll(".scroll").forEach(edges);
+
+// In the inbox, J and K walk the Tickets like a mail client; Enter opens the one in focus.
+const rows = $("[data-rows]");
+if (rows) document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, dialog")) return;
+  const key = e.key.toLowerCase();
+  if (key !== "j" && key !== "k") return;
+  const links = [...rows.querySelectorAll("a.open")], at = links.indexOf(document.activeElement.closest("a.open"));
+  const next = links[Math.max(0, Math.min(links.length - 1, at < 0 ? 0 : at + (key === "j" ? 1 : -1)))];
+  e.preventDefault();
+  next?.focus();
+  next?.scrollIntoView({ block: "nearest" });
+});
