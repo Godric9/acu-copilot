@@ -26,7 +26,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -218,6 +218,19 @@ class Site:
         if agent not in pages.AGENTS or view not in pages.VIEWS:
             raise HTTPException(404)
         return HTMLResponse(pages.inbox_page(agent, view, self.inbox(sets, agent)))
+
+    def commands(self, request: Request) -> Response:
+        """What the Ctrl+K palette can open: the pages, the inbox Tickets and the campaigns. The page adds its own buttons."""
+        agent = request.query_params.get("agent", pages.DEFAULT_AGENT)
+        if agent not in pages.AGENTS:
+            raise HTTPException(404)
+        found = [{"label": label, "hint": "page", "href": href} for label, href in (("Boîte de réception", f"/tickets?agent={agent}"), ("Rapport", "/resultats"), ("Accueil", "/"))]
+        found += [
+            {"label": f'{row["id"]} {row["subject"]}', "hint": pages.VIEWS[row["view"]].lower(), "href": pages.link("tickets", row["set"], row["id"], agent=agent)}
+            for row in self.inbox(self.sets(), agent)
+        ]
+        found += [{"label": f"Campagne {name}", "hint": "rapport", "href": f"/resultats/{quote(name)}"} for name in self.campaigns()]
+        return JSONResponse(found)
 
     def inbox(self, sets: dict[str, dict[str, Path]], agent: str) -> list[dict]:
         """The Tickets of the demo sets, once each: a Ticket id names one output folder."""
@@ -469,6 +482,7 @@ def create_app(out: Path = Path("runs/demo"), data: Path = Path("data"), roots: 
         routes=[
             Route("/", site.home),
             Route("/tickets", site.tickets),
+            Route("/commandes", site.commands),
             Route(ticket, site.ticket),
             Route(f"{ticket}/traiter", site.process, methods=["POST"]),
             Route(f"{ticket}/decision", site.decision, methods=["POST"]),

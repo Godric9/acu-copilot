@@ -515,3 +515,25 @@ summary kbd { background: var(--shade); border: 1px solid var(--line); }
 @keyframes fuse { to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .thinking, .spin, .graph .walked[data-to="active"] .line { animation: none; } }
 
+/* Ctrl+K palette and the way into the site */
+.top .find { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 12px; background: transparent; border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+.top .find kbd { margin: 0; background: var(--shade); border: 1px solid var(--line); color: var(--soft); }
+.palette { width: min(560px, calc(100vw - 32px)); margin: 15vh auto auto; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 24px 64px rgb(0 0 0 / 0.22); }
+.palette::backdrop { background: rgb(38 38 36 / 0.35); }
+.palette input { width: 100%; padding: 16px 20px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; font-size: 17px; outline: none; }
+.palette ul { list-style: none; max-height: 360px; overflow: auto; padding: 6px; }
+.palette li { display: flex; align-items: baseline; gap: 12px; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+.palette li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette li small { color: var(--muted); font-size: 13px; }
+.palette li[aria-selected="true"] { background: var(--accent-wash); }
+.palette li.none { color: var(--muted); cursor: default; }
+.reveal { position: fixed; inset: 0; z-index: 50; background: var(--page); clip-path: circle(0 at var(--x) var(--y)); animation: reveal 520ms var(--ease) forwards; }
+@keyframes reveal { to { clip-path: circle(150vmax at var(--x) var(--y)); } }
+@media (min-width: 1100px) {
+  .top .find { margin: 0 4px; border-color: #3e3e38; color: #b7b5a9; }
+  .top .find:hover { background: #34342f; color: #f1f1ef; }
+  .top .find kbd { margin-left: auto; background: #34342f; border-color: #3e3e38; color: #d6d4cc; }
+}
+@media (max-width: 800px) {
+  .top .find { display: none; } /* no Ctrl K on a phone, and the bar has no room */
+}

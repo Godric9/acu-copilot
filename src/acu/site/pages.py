@@ -84,7 +84,7 @@ def layout(title: str, body: str, current: str, inbox: str = "", bare: bool = Fa
         '<link rel="preload" href="/static/source-sans.woff2" as="font" type="font/woff2" crossorigin>'
         '<link rel="stylesheet" href="/static/site.css"><script src="/static/site.js" defer></script></head><body>'
         + (body if bare else '<a class="skip" href="#main">Aller au contenu</a>'
-        f'<header class="top"><a class="brand" href="/">ACU Copilot</a><nav aria-label="Pages">{tabs}</nav><p>{MODEL}, sur cette machine</p></header>'
+        f'<header class="top"><a class="brand" href="/">ACU Copilot</a><button type="button" class="find" aria-haspopup="dialog">Aller à<kbd>Ctrl K</kbd></button><nav aria-label="Pages">{tabs}</nav><p>{MODEL}, sur cette machine</p></header>'
         f'{inbox}<main id="main">{body}</main>')
         + "</body></html>"
     )

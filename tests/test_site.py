@@ -367,3 +367,13 @@ def test_the_inbox_sorts_the_demo_tickets_by_what_they_wait_for(tmp_path):
     assert visitor.client.get("/tickets?agent=nobody").status_code == 404
     page = visitor.get(f"{T001}?agent=base")
     assert '<a href="/tickets?agent=base">Boîte de réception</a>' in page
+
+
+def test_the_palette_lists_the_pages_and_the_inbox(tmp_path):
+    visitor = Visitor(tmp_path)
+    found = visitor.client.get("/commandes?agent=base").json()
+    labels = [c["label"] for c in found]
+    assert "Boîte de réception" in labels and any(label.startswith("T-001 ") for label in labels)
+    assert {"label", "hint", "href"} <= found[0].keys() and "/tickets/exemples/T-001?agent=base" in [c["href"] for c in found]
+    assert visitor.client.get("/commandes?agent=nobody").status_code == 404
+    assert '<button type="button" class="find" aria-haspopup="dialog">' in visitor.get("/tickets")

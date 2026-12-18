@@ -221,6 +221,92 @@ function typeOut(target, seconds = 2.4) {
   });
 }
 
+// --- Ctrl+K: go anywhere by typing, or press a button of the page ---
+
+const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+let palette = null;
+
+async function openPalette() {
+  palette = await (palette || (palette = buildPalette()));
+  if (palette.dialog.open) return;
+  palette.dialog.showModal();
+  palette.field.value = "";
+  palette.fill();
+  palette.field.focus();
+}
+
+async function buildPalette() {
+  const agent = new URLSearchParams(location.search).get("agent") || "";
+  const found = await fetch(`/commandes${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  // The buttons of this page come first: they act on what is open.
+  const here = [...document.querySelectorAll("main button.main, main .play, .mails button, main a.button")].map((b) => ({ label: `${b.querySelector(".label")?.textContent || b.textContent.trim()} ${b.closest("li")?.querySelector("b")?.textContent || ""}`.trim(), hint: "sur cette page", run: () => b.click() }));
+  const commands = [...here, ...found];
+  const dialog = document.createElement("dialog"), field = document.createElement("input"), list = document.createElement("ul");
+  dialog.className = "palette";
+  dialog.setAttribute("aria-label", "Aller à");
+  Object.assign(field, { type: "search", placeholder: "Un Ticket, une page, une action", autocomplete: "off" });
+  field.setAttribute("aria-label", "Chercher");
+  field.setAttribute("role", "combobox");
+  field.setAttribute("aria-controls", "palette-list");
+  list.id = "palette-list";
+  list.setAttribute("role", "listbox");
+  dialog.append(field, list);
+  document.body.append(dialog);
+  let shown = [], chosen = 0;
+  function mark() {
+    list.querySelectorAll("li").forEach((li, i) => li.setAttribute("aria-selected", String(i === chosen)));
+    const item = list.children[chosen];
+    if (item) { field.setAttribute("aria-activedescendant", item.id); item.scrollIntoView({ block: "nearest" }); }
+  }
+  function fill() {
+    const words = plain(field.value).split(/\s+/).filter(Boolean);
+    shown = commands.filter((c) => words.every((w) => plain(`${c.label} ${c.hint}`).includes(w))).slice(0, 12);
+    chosen = 0;
+    list.replaceChildren(...shown.map((c, i) => {
+      const li = document.createElement("li");
+      li.id = `palette-${i}`;
+      li.setAttribute("role", "option");
+      li.append(Object.assign(document.createElement("span"), { textContent: c.label }), Object.assign(document.createElement("small"), { textContent: c.hint }));
+      li.addEventListener("click", () => go(c));
+      return li;
+    }));
+    if (!shown.length) list.append(Object.assign(document.createElement("li"), { className: "none", textContent: "Rien ne correspond" }));
+    mark();
+  }
+  function go(command) {
+    dialog.close();
+    if (command.run) command.run(); else location.href = command.href;
+  }
+  field.addEventListener("input", fill);
+  field.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); chosen = (chosen + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(shown.length, 1); mark(); }
+    else if (e.key === "Enter" && shown[chosen]) { e.preventDefault(); go(shown[chosen]); }
+  });
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); }); // a click outside closes it
+  return { dialog, field, fill };
+}
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+});
+$(".find")?.addEventListener("click", openPalette);
+if ($(".find")) palette = buildPalette(); // ready before the first Ctrl+K, so no key typed is lost
+
+// --- the first page: a circle of the next page grows from the click ---
+
+function enter(splash) {
+  splash.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.preventDefault();
+    const cover = document.createElement("div"), x = e.clientX || innerWidth / 2, y = e.clientY || innerHeight / 2;
+    cover.className = "reveal";
+    cover.style.setProperty("--x", `${x}px`);
+    cover.style.setProperty("--y", `${y}px`);
+    cover.addEventListener("animationend", () => { location.href = splash.href; });
+    document.body.append(cover);
+  });
+}
+
 // --- the list, the Draft, the keyboard ---
 
 function filterTickets(field) {
@@ -365,6 +451,6 @@ if ($(".fresh")) {
 }
 if ($(".plan")) fillBar($(".plan"));
 const reopen = $(".graph [role=button]") ? choose() : () => {}; // the live view replaces the panels: the open one stays open
-const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft], [".marks", marks], [".toc", contents]];
+const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft], [".marks", marks], [".toc", contents], [".splash", enter]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));
 document.querySelectorAll(".mails [data-live]").forEach(followMail);
