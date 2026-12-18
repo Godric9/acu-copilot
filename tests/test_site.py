@@ -231,6 +231,18 @@ def test_results_lead_to_the_processing(campaign):
         assert campaign.client.get(f"/resultats/runs/essai/{address}").status_code == 404
 
 
+def test_two_variants_side_by_side(campaign, tmp_path):
+    folder, cases = tmp_path / "runs" / "essai", load_cases(tmp_path / "data" / "tickets")
+    run_campaign(cases, folder, "base-tri", 1, chat=FakeServer(REVIEW_OK, CLASSIFY_TRACE, json.dumps(DIAGNOSTIC), json.dumps(DRAFT)))
+    rows = collect_results(cases, folder)
+    write_results(rows, summarize(rows), folder)
+    assert 'href="/resultats/runs/essai/comparer/T-001?a=base&amp;b=base-tri&amp;lancer=1"' in campaign.client.get("/resultats/runs/essai/base/T-001").text
+    page = campaign.get("/resultats/runs/essai/comparer/T-001?a=base&b=base-tri&lancer=1")
+    assert page.count('class="graph"') == 2 and "échoué" in page and "réussi" in page and page.count(DRAFT["message"]) == 2
+    for query in ("a=perdu", "lancer=2", "b=base&lancer=x"):
+        assert campaign.client.get(f"/resultats/runs/essai/comparer/T-001?{query}").status_code == 404
+
+
 def test_without_outputs_the_marks_have_no_link(campaign, tmp_path):
     (tmp_path / "runs/essai/base/run1/T-001/observation.json").unlink()
     page = campaign.get("/resultats/runs/essai")

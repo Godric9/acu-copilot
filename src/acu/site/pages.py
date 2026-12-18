@@ -513,6 +513,7 @@ def checks_html(truths: list[ExpectedProblem], checks: list[dict], found: int, n
 def outcome_page(
     ticket: Ticket, address: tuple[str, ...], configuration: str, runs: dict[int, bool], run: int, events: list[dict], moments: list[dict],
     observation: dict, truths: list[ExpectedProblem], checks: str, near: tuple[str | None, str | None], details: str = "", revisions: list[dict] = (),
+    others: list[str] = (),
 ) -> str:  # fmt: skip
     """One Ticket of a campaign, read only: what the Agent answered, against the annotated truth."""
     campaign, variant = "/".join(address[:2]), address[2]
@@ -521,7 +522,9 @@ def outcome_page(
         f'<a href="{link("resultats", *address, lancer=n)}"{" aria-current=true" if n == run else ""}>Lancer {n} : {"réussi" if ok else "échoué"}</a>'
         for n, ok in runs.items()
     )
-    controls = f'<div class="choose"><nav class="choice" aria-label="Lancer">{links}</nav></div>'
+    compare = ", ".join(f'<a href="{link("resultats", *address[:2], "comparer", ticket.id, a=variant, b=other, lancer=run)}">{escape(other)}</a>' for other in others)
+    compare = f'<p class="compare-with">Comparer avec {compare}</p>' if compare else ""
+    controls = f'<div class="choose"><nav class="choice" aria-label="Lancer">{links}</nav>{compare}</div>'
     now = moments[-1] if moments else moment([], configuration, None)
     band = agent_html(configuration, now, controls, player_html(moments) if moments else "", "-R" in ticket.id, details)
     records = [ProblemRecord.from_line(line) for line in observation["problems"]]
@@ -536,3 +539,38 @@ def outcome_page(
         + journal_html(events, f"{len(observation['calls'])} appels au modèle, {duration(observation['latency_s'])}", False)
     )  # fmt: skip
     return layout(ticket.id, body, "Résultats")
+
+
+def compare_page(address: tuple[str, ...], variants: list[str], chosen: tuple[str, str], run: int, sides: list[dict]) -> str:
+    """Two variants on the same Ticket and the same run: both paths in the graph, then the checks and the Draft side by side."""
+    ticket = sides[0]["ticket"]
+    crumbs = [("Résultats", "/resultats"), ("/".join(address[:2]), link("resultats", *address[:2])), (f"{ticket.id}, comparaison", "")]
+
+    def choice(index: int) -> str:
+        options = "".join(
+            f'<a href="{link("resultats", *address[:2], "comparer", ticket.id, **dict(zip("ab", (v, chosen[1]) if index == 0 else (chosen[0], v))), lancer=run)}"'
+            f'{" aria-current=true" if v == chosen[index] else ""}>{escape(v)}</a>'
+            for v in variants
+        )
+        return f'<nav class="choice" aria-label="{"Première" if index == 0 else "Seconde"} variante">{options}</nav>'
+
+    graphs, answers = [], []
+    for index, side in enumerate(sides):
+        now = side["moments"][-1] if side["moments"] else moment([], side["agent"], None)
+        verdict_ = f'{icon("ok" if side["ok"] else "error")}{"réussi" if side["ok"] else "échoué"}'
+        head = f'<h2 class="side-name">{choice(index)}<span class="outcome">{verdict_}</span></h2>'
+        calls, seconds = len(side["observation"]["calls"]), side["observation"]["latency_s"]
+        graphs.append(
+            f'<section class="agent compared">{head}<div class="scroll">{graph_svg(side["agent"], now, "-R" in ticket.id)}</div>'
+            f'<p class="meta">{calls} appels au modèle, {duration(seconds)} de calcul, '
+            f'<a href="{link("resultats", *address[:2], side["variant"], ticket.id, lancer=run)}">voir le traitement</a></p></section>'
+        )
+        observation = side["observation"]
+        draft = letter_html(observation["draft"]) if observation["draft"] else f'<p class="alert">{icon("partial")}Pas de Brouillon</p>'
+        answers.append(f'<section class="work"><h2>{escape(side["variant"])}</h2>{side["checks"]}{draft}</section>')
+    body = (
+        head_html(crumbs, ticket.subject, f"{ticket.id}, de {ticket.sender}, lancer {run}")
+        + "".join(graphs)
+        + f'<div class="split">{"".join(answers)}</div>'
+    )
+    return layout(f"{ticket.id}, comparaison", body, "Résultats")

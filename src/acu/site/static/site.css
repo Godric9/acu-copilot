@@ -254,6 +254,11 @@ pre.sheet { margin: 0; font: 14px/22px var(--mono); white-space: pre-wrap; overf
 .revision del { color: var(--red); text-decoration-color: rgb(180 35 44 / 60%); }
 .revision ins { text-decoration: none; background: var(--accent-wash); }
 
+.compare-with { color: var(--soft); }
+.compared { display: grid; gap: 8px; }
+.side-name { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.outcome { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+
 .journal { border-top: 1px solid var(--line); padding-top: 8px; }
 .journal .meta { margin-top: 16px; }
 .steps li { display: grid; grid-template-columns: 18px 248px minmax(0, 1fr) auto; gap: 4px 12px; padding: 5px 0; align-items: start; }

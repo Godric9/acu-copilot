@@ -360,15 +360,9 @@ class Site:
             raise HTTPException(404)
         return FileResponse(path)
 
-    def outcome(self, request: Request) -> Response:
-        """One Ticket of a campaign. Without a number, the first run that failed."""
-        name, folder, rows = self.campaign(request)
-        variant, ticket_id = request.path_params["variant"], request.path_params["ticket"]
-        runs = {int(r["run"]): r["success"] == "True" for r in rows if (r["variant"], r["ticket_id"]) == (variant, ticket_id)}
-        chosen = request.query_params.get("lancer") or next((str(n) for n, ok in runs.items() if not ok), "1")
-        if chosen not in map(str, runs):
-            raise HTTPException(404)
-        source = TicketFolder.at(folder, variant, int(chosen), ticket_id)
+    def processed(self, folder: Path, variant: str, run: int, ticket_id: str) -> dict:
+        """One Ticket as a variant processed it in a campaign, judged against its annotation."""
+        source = TicketFolder.at(folder, variant, run, ticket_id)
         observation = source.observation()
         found = self.original(observation, ticket_id) if observation else None
         if not found:
@@ -381,15 +375,51 @@ class Site:
             truth.problems, match_problems(truth.problems, observation["problems"], observation["draft"] or ""), len(observation["problems"]),
             (truth.netiquette, observation["netiquette"]), bool(score(truth, observation)["leaks_found"]),
         )  # fmt: skip
+        return {
+            "variant": variant, "agent": agent, "ticket": ticket, "truth": truth, "observation": observation, "events": events, "moments": moments,
+            "checks": checks, "source": source,
+        }  # fmt: skip
+
+    def runs_of(self, rows: list[dict], variant: str, ticket_id: str) -> dict[int, bool]:
+        return {int(r["run"]): r["success"] == "True" for r in rows if (r["variant"], r["ticket_id"]) == (variant, ticket_id)}
+
+    def outcome(self, request: Request) -> Response:
+        """One Ticket of a campaign. Without a number, the first run that failed."""
+        name, folder, rows = self.campaign(request)
+        variant, ticket_id = request.path_params["variant"], request.path_params["ticket"]
+        runs = self.runs_of(rows, variant, ticket_id)
+        chosen = request.query_params.get("lancer") or next((str(n) for n, ok in runs.items() if not ok), "1")
+        if chosen not in map(str, runs):
+            raise HTTPException(404)
+        seen = self.processed(folder, variant, int(chosen), ticket_id)
+        events, moments, agent = seen["events"], seen["moments"], seen["agent"]
         ids = sorted({r["ticket_id"] for r in rows if r["variant"] == variant})
         near = tuple(pages.link("resultats", *name.split("/"), variant, n) if n else None for n in neighbors(ids, ticket_id))
         address = (*name.split("/"), variant, ticket_id)
+        others = [v for v in dict.fromkeys(r["variant"] for r in rows if r["ticket_id"] == ticket_id) if v != variant]
         return HTMLResponse(
             pages.outcome_page(
-                ticket, address, agent, runs, int(chosen), events, moments, observation, truth.problems, checks, near,
-                pages.details_html(events, agent, {c["call_id"]: c for c in read_costs(folder)}, moments[-1]["nodes"]) if events else "", revisions(source),
+                seen["ticket"], address, agent, runs, int(chosen), events, moments, seen["observation"], seen["truth"].problems, seen["checks"], near,
+                pages.details_html(events, agent, {c["call_id"]: c for c in read_costs(folder)}, moments[-1]["nodes"]) if events else "",
+                revisions(seen["source"]), others,
             )  # fmt: skip
         )
+
+    def compare(self, request: Request) -> Response:
+        """The same Ticket and the same run, processed by two variants: the path in the graph, the checks, the Draft."""
+        name, folder, rows = self.campaign(request)
+        ticket_id = request.path_params["ticket"]
+        variants = list(dict.fromkeys(r["variant"] for r in rows if r["ticket_id"] == ticket_id))
+        if len(variants) < 2:
+            raise HTTPException(404)
+        chosen = (request.query_params.get("a", variants[0]), request.query_params.get("b", variants[-1]))
+        run = request.query_params.get("lancer", "1")
+        if any(v not in variants or run not in map(str, self.runs_of(rows, v, ticket_id)) for v in chosen):
+            raise HTTPException(404)
+        sides = [self.processed(folder, v, int(run), ticket_id) for v in chosen]
+        for side in sides:
+            side["ok"] = self.runs_of(rows, side["variant"], ticket_id)[int(run)]
+        return HTMLResponse(pages.compare_page((*name.split("/"), ticket_id), variants, chosen, int(run), sides))
 
 
 def not_found(request: Request, error: HTTPException) -> Response:
@@ -412,6 +442,7 @@ def create_app(out: Path = Path("runs/demo"), data: Path = Path("data"), roots: 
             Route("/resultats", site.results),
             Route(campaign, site.results_of),
             Route(f"{campaign}/figures/{{figure}}.png", site.figure),
+            Route(f"{campaign}/comparer/{{ticket}}", site.compare),
             Route(f"{campaign}/{{variant}}/{{ticket}}", site.outcome),
             Mount("/static", StaticFiles(directory=Path(__file__).with_name("static"))),
         ],
