@@ -408,7 +408,7 @@ document.addEventListener("click", async (e) => {
 let pending = null;
 document.addEventListener("submit", (e) => {
   const button = e.submitter;
-  if (!button || button.value !== "send" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!button || button.value !== "send") return;
   e.preventDefault();
   if (pending) { pending.send(); return; }
   const form = e.target, toast = document.createElement("div"), undo = document.createElement("button");
@@ -416,10 +416,11 @@ document.addEventListener("submit", (e) => {
   toast.setAttribute("role", "status");
   undo.type = "button";
   undo.textContent = "Annuler";
-  toast.append(Object.assign(document.createElement("span"), { textContent: "Réponse validée, envoi dans 5 s" }), undo, Object.assign(document.createElement("i"), { className: "fuse" }));
+  const said = Object.assign(document.createElement("span"), { textContent: "Réponse validée, envoi dans 5 s" });
+  toast.append(said, undo, Object.assign(document.createElement("i"), { className: "fuse" }));
   document.body.append(toast);
   undo.focus();
-  const end = () => { clearTimeout(timer); pending = null; toast.remove(); };
+  const end = () => { clearTimeout(timer); clearInterval(clock); pending = null; toast.remove(); };
   pending = {
     send() {
       end();
@@ -430,6 +431,8 @@ document.addEventListener("submit", (e) => {
     cancel() { end(); button.focus(); },
   };
   const timer = setTimeout(() => pending.send(), 5000);
+  let left = 5;
+  const clock = setInterval(() => { left -= 1; if (left > 0) said.textContent = `Réponse validée, envoi dans ${left} s`; }, 1000); // the words count down too: the fuse alone says nothing without motion
   undo.addEventListener("click", () => pending?.cancel());
   toast.addEventListener("keydown", (k) => { if (k.key === "Escape") pending?.cancel(); });
 }, true);
@@ -454,3 +457,11 @@ const reopen = $(".graph [role=button]") ? choose() : () => {}; // the live view
 const parts = [[".live", follow], [".player", replay], ["#filter", filterTickets], ["#message", watchDraft], [".marks", marks], [".toc", contents], [".splash", enter]];
 for (const [selector, setUp] of parts) if ($(selector)) setUp($(selector));
 document.querySelectorAll(".mails [data-live]").forEach(followMail);
+
+// A box that scrolls sideways fades at its right edge while there is more to see.
+function edges(box) {
+  const update = () => box.classList.toggle("more", box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+  box.addEventListener("scroll", update, { passive: true });
+  new ResizeObserver(update).observe(box);
+}
+document.querySelectorAll(".scroll").forEach(edges);
