@@ -68,6 +68,11 @@ def test_process_then_validate(tmp_path):
     assert "Réponse validée" in visitor.get(f"{T001}?agent=base") and "base : traité" in visitor.get("/")
 
 
+def test_the_tickets_of_the_set_stay_beside_the_open_one(tmp_path):
+    inbox = re.search(r'<nav class="inbox".*?</nav>', Visitor(tmp_path).get(f"{T001}?agent=critique")).group()
+    assert 'href="/tickets/exemples/T-002?agent=critique"' in inbox and re.search(r'T-001\?agent=critique" aria-current=page', inbox)
+
+
 def test_a_changed_draft_is_an_edit(tmp_path):
     visitor = Visitor(tmp_path, *FIRST)
     visitor.process()

@@ -17,7 +17,7 @@ from acu.evaluate import ExpectedProblem
 from acu.folder import Contents, ProblemRecord
 from acu.journal import STATES
 from acu.model import MODEL
-from acu.netiquette import FUZZY_RULES
+from acu.netiquette import FUZZY_RULES, split_subject
 from acu.nodes.critique import verdict
 from acu.schemas import Diagnostic, Ticket
 from acu.site.progress import graph_svg, moment, node_of, step_name
@@ -72,7 +72,7 @@ def duration(seconds: float) -> str:
     return f"{minutes} min {rest:02d} s" if minutes else f"{rest} s"
 
 
-def layout(title: str, body: str, current: str) -> str:
+def layout(title: str, body: str, current: str, inbox: str = "") -> str:
     tabs = "".join(
         f'<a href="{path}"{" aria-current=page" if name == current else ""}>{name}</a>' for path, name in (("/", "Tickets"), ("/resultats", "Résultats"))
     )
@@ -83,7 +83,7 @@ def layout(title: str, body: str, current: str) -> str:
         '<link rel="stylesheet" href="/static/site.css"><script src="/static/site.js" defer></script></head><body>'
         '<a class="skip" href="#main">Aller au contenu</a>'
         f'<header class="top"><a class="brand" href="/">ACU Copilot</a><nav aria-label="Pages">{tabs}</nav><p>{MODEL}, sur cette machine</p></header>'
-        f'<main id="main">{body}</main></body></html>'
+        f'{inbox}<main id="main">{body}</main></body></html>'
     )
 
 
@@ -298,6 +298,20 @@ def head_html(crumbs: list[tuple[str, str]], title: str, meta: str, before: str 
         near = "".join(f'<a href="{href}" data-key="{key.lower()}" title="Touche {key}">{icon(name)}{label}</a>' for name, label, href, key in sides if href)
         near = f'<nav class="near" aria-label="Tickets voisins">{near}</nav>'
     return f'<div class="head"><div><p class="crumbs">{trail}</p><h1>{escape(title)}</h1><p class="meta">{escape(meta)}</p></div>{near}</div>'
+
+
+def inbox_html(name: str, rows: list[dict], current: str, agent: str) -> str:
+    """The Tickets of the set beside the open one, like the messages of a mail client. The state is the one of this Agent."""
+    links = []
+    for row in rows:
+        state = row["states"].get(agent)
+        mark = f'<em class="state {state}">{SITUATIONS[state]}</em>' if state else ""
+        here = " aria-current=page" if row["id"] == current else ""
+        links.append(
+            f'<a href="{link("tickets", name, row["id"], agent=agent)}"{here}><b>{escape(row["id"])}</b>'
+            f'<span>{escape(split_subject(row["subject"])[1] or row["subject"])}</span><small>{escape(", ".join(row["files"]) or "sans pièce jointe")}</small>{mark}</a>'
+        )
+    return f'<nav class="inbox" aria-label="Tickets du jeu"><h2>{SETS[name]}</h2>{"".join(links)}</nav>'
 
 
 def tickets_page(sets: list[str], current: str, rows: list[dict]) -> str:

@@ -181,13 +181,17 @@ class Site:
         current = request.query_params.get("jeu", next(iter(sets), ""))
         if current not in sets:
             raise HTTPException(404)
+        return HTMLResponse(pages.tickets_page(list(sets), current, self.rows(sets[current])))
+
+    def rows(self, paths: dict[str, Path]) -> list[dict]:
+        """The Tickets of a set, with the state of each Agent that processed them."""
         rows = []
-        for ticket_id, path in sets[current].items():
+        for ticket_id, path in paths.items():
             ticket = ticket_at(path)
             states = {agent: self.state(TicketFolder.at(self.out, agent, 1, ticket_id)) for agent in pages.AGENTS}
             files = [*ticket.code_files, *(["trace"] if ticket.trace else [])]
             rows.append({"id": ticket_id, "subject": ticket.subject, "files": files, "states": {a: s for a, s in states.items() if s != "new"}})
-        return HTMLResponse(pages.tickets_page(list(sets), current, rows))
+        return rows
 
     def ticket(self, request: Request) -> Response:
         return self.ticket_page(request)
@@ -231,7 +235,8 @@ class Site:
             + "</div>"
             + (pages.journal_html(events, self.cost(folder, events), state in ("rejected", "stopped")) if state != "new" else "")
         )
-        return HTMLResponse(pages.layout(path.stem, body, "Tickets"), status_code=422 if error else 200)
+        inbox = pages.inbox_html(name, self.rows(paths), path.stem, agent)
+        return HTMLResponse(pages.layout(path.stem, body, "Tickets", inbox), status_code=422 if error else 200)
 
     def cost(self, folder: TicketFolder, events: list[dict]) -> str:
         ids = {e["call_id"] for e in events if e["call_id"]}
