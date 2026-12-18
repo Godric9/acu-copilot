@@ -13,7 +13,8 @@ from starlette.testclient import TestClient
 from acu.campaign import collect_results, run_campaign, summarize, write_results
 from acu.evaluate import load_cases
 from acu.netiquette import check
-from acu.schemas import ReopenedProblem
+from acu.folder import ProblemRecord, TicketFolder
+from acu.schemas import Critique, Diagnostic, Problem
 from acu.site import pages
 from acu.site.server import create_app, next_node
 from acu.ticket import read_ticket
@@ -143,7 +144,7 @@ def test_the_live_view_follows_the_agent(tmp_path):
     visitor = Visitor(tmp_path, server=lambda: slow)
     visitor.client.post(f"{T001}/traiter?agent=base", headers=HERE, follow_redirects=False)
     site = visitor.app.state.site
-    folder = output(tmp_path, "")
+    folder = TicketFolder(output(tmp_path, ""))
     while next_node(folder, "base") != "netiquette_review":
         assert site.is_busy(folder)
     assert "data-live=" in visitor.get(f"{T001}?agent=base")
@@ -224,12 +225,12 @@ def test_untrusted_text_is_escaped():
     trace = """<t><testcase name="&lt;img src=x&gt;"><failure>&lt;img src=x&gt;</failure></testcase>
         <testcase name="b"><failure>Expected: 1, Got: &lt;img src=x&gt;</failure></testcase><testcase name="&lt;img 2&gt;"/></t>"""
     ticket = read_ticket(DATA / "exemples" / "T-001.eml").model_copy(update={"code_files": {attack: attack}, "body": attack, "trace": trace})
-    diagnostic = {"file": attack, "function": attack, "line": 9, "error_type": attack, "explanation": attack}
-    record = {"category": "code", "failed_test": attack, "summary": attack, "diagnostic": diagnostic,
-              "critique": {"reason": attack, "gives_fix": False, "grounded": True}}  # fmt: skip
+    diagnostic = Diagnostic.model_construct(file=attack, function=attack, line=9, error_type=attack, explanation=attack)  # not a real error type
+    problem = Problem(category="code", failed_test=attack, summary=attack, format_only=False)
+    record = ProblemRecord(problem, diagnostic, Critique(reason=attack, gives_fix=False, grounded=True))
     moments = [{"at": 1.0, "said": attack}]
     for text in (
-        pages.letter_html(attack), pages.code_html(attack, [{**diagnostic, "line": 1}]), pages.code_html(f"/* {attack} */ \"{attack}\"", []),
+        pages.letter_html(attack), pages.code_html(attack, [diagnostic.model_copy(update={"line": 1})]), pages.code_html(f"/* {attack} */ \"{attack}\"", []),
         pages.steps_html([event]), pages.tests_html(trace), pages.problem_html(1, record, ticket, "base"), pages.sent_html(ticket, [record], "base"),
         pages.player_html(moments), pages.decision_html("/x", attack, [], attack, False), pages.head_html([(attack, "")], attack, attack),
         pages.tickets_page(["exemples"], "exemples", [{"id": attack, "subject": attack, "files": [attack], "states": {"base": "waiting"}}]),
@@ -239,7 +240,7 @@ def test_untrusted_text_is_escaped():
 
 
 def test_the_note_is_written_under_its_line():
-    diagnostic = {"file": "a.c", "function": "f", "line": 2, "error_type": "off-by-one", "explanation": "Trop loin."}
+    diagnostic = Diagnostic(file="a.c", function="f", line=2, error_type="off-by-one", explanation="Trop loin.")
     rows = pages.code_html("int a;\nint b;\nint c;", [diagnostic]).split("<div")
     assert " b;" in rows[3] and "line bug" in rows[3] and "Trop loin." in rows[4] and " c;" in rows[5]
 
@@ -253,8 +254,8 @@ def test_c_lines_keep_the_lines_and_the_text():
 
 def test_a_line_out_of_the_code_is_not_lost():
     ticket = read_ticket(DATA / "exemples" / "T-001.eml")
-    diagnostic = {"file": "my_strrev.c", "function": "f", "line": 999, "error_type": "other", "explanation": "Ailleurs."}
-    record = {"category": "code", "failed_test": None, "summary": "x", "diagnostic": diagnostic, "critique": None}
+    diagnostic = Diagnostic(file="my_strrev.c", function="f", line=999, error_type="other", explanation="Ailleurs.")
+    record = ProblemRecord(Problem(category="code", failed_test=None, summary="x", format_only=False), diagnostic)
     assert "Ailleurs." in pages.problem_html(1, record, ticket, "base")
 
 
@@ -272,11 +273,3 @@ def test_marks_count_the_successful_runs():
     assert '<a class="m3" href="/resultats/runs/x/base/T-1" title="T-1, base : 2 sur 2"' in text
     assert '<span class="m0" title="T-2, &lt;b&gt; : 0 sur 1">0<' in text and "<b>" not in text
 
-
-def test_waiting_rule_is_the_same_as_in_the_graph():
-    for category in ("code", "trace", "notation", "out_of_scope"):
-        for origin in (None, 1):
-            for treat in (False, True):
-                p = ReopenedProblem(**problem(category), origin=origin, treat=treat)
-                assert pages.is_waiting(p.model_dump()) == p.is_waiting()
-    assert not pages.is_waiting(json.loads(classify(problem("code")))["problems"][0])

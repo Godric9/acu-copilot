@@ -32,9 +32,10 @@ from starlette.staticfiles import StaticFiles
 
 from acu.campaign import read_costs
 from acu.evaluate import Truth, match_problems, score
+from acu.folder import Contents, TicketFolder
 from acu.history import original_id, with_earlier_files
 from acu.model import ollama_chat
-from acu.process import configuration, process_ticket, resume_ticket, serializer, ticket_dir
+from acu.process import configuration, process_ticket, resume_ticket, serializer
 from acu.schemas import Decision, Ticket
 from acu.site import pages
 from acu.site.progress import agent_graph, moment, replay
@@ -76,36 +77,17 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8").strip() if path.exists() else ""
-
-
-def read_events(folder: Path) -> list[dict]:
-    """The events of the Journal so far. The last line may be half written: it is read next time."""
-    path = folder / "journal.jsonl"
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
-    return [json.loads(line) for line in lines if line.endswith("\n")]
-
-
-def situation(folder: Path) -> str:
-    """Where the Ticket stands, from its output files."""
-    for name, value in (("rejection.md", "rejected"), ("decision.json", "decided"), ("proposal.md", "waiting"), ("journal.jsonl", "stopped")):
-        if (folder / name).exists():
-            return value
-    return "new"
-
-
-def next_node(folder: Path, variant: str) -> str | None:
+def next_node(folder: TicketFolder, variant: str) -> str | None:
     """
     The node that runs now, read in the checkpoint of LangGraph. None when it cannot be known yet.
 
     The connection is read only: looking must not disturb the Agent that writes.
     """
     try:
-        with closing(sqlite3.connect(f"file:{quote(str(folder / 'checkpoint.sqlite'))}?mode=ro", uri=True, check_same_thread=False)) as connection:
+        with closing(sqlite3.connect(f"file:{quote(str(folder.checkpoint))}?mode=ro", uri=True, check_same_thread=False)) as connection:
             saver = SqliteSaver(connection)
             saver.serde = serializer()
-            following = agent_graph(configuration(variant), saver).get_state({"configurable": {"thread_id": folder.name}}).next
+            following = agent_graph(configuration(variant), saver).get_state({"configurable": {"thread_id": folder.ticket_id}}).next
     except sqlite3.Error:
         return None
     return following[0] if following else None
@@ -137,22 +119,22 @@ class Site:
         self.out, self.data, self.roots, self.chat = out, data, roots, chat
         # One at a time: two Tickets would share the model and slow each other down.
         self.executor = ThreadPoolExecutor(max_workers=1)
-        self.jobs: dict[Path, Future] = {}
+        self.jobs: dict[TicketFolder, Future] = {}
         self.lock = Lock()
 
     # --- work ---
 
-    def start(self, folder: Path, work, *args, **options) -> None:
+    def start(self, folder: TicketFolder, work, *args, **options) -> None:
         """Run the work in the background, unless this Ticket is already being processed."""
         with self.lock:
             if not self.is_busy(folder):
                 self.jobs[folder] = self.executor.submit(work, *args, **options)
 
-    def is_busy(self, folder: Path) -> bool:
+    def is_busy(self, folder: TicketFolder) -> bool:
         return folder in self.jobs and not self.jobs[folder].done()
 
-    def state(self, folder: Path) -> str:
-        return "running" if self.is_busy(folder) else situation(folder)
+    def state(self, folder: TicketFolder) -> str:
+        return "running" if self.is_busy(folder) else folder.status()
 
     # --- lookups ---
 
@@ -161,14 +143,14 @@ class Site:
         found = {name: {p.stem: p for p in sorted((self.data / name).glob("*.eml"), key=lambda p: p.stem)} for name in pages.SETS}
         return {name: paths for name, paths in found.items() if paths}
 
-    def asked(self, request: Request) -> tuple[str, dict[str, Path], Path, str, Path]:
+    def asked(self, request: Request) -> tuple[str, dict[str, Path], Path, str, TicketFolder]:
         """The set, its Tickets, the file, the Agent and the output folder that the address names."""
         name, ticket_id = request.path_params["set"], request.path_params["ticket"]
         agent = request.query_params.get("agent", "critique")
         paths = self.sets().get(name, {})
         if ticket_id not in paths or agent not in pages.AGENTS:
             raise HTTPException(404)
-        return name, paths, paths[ticket_id], agent, ticket_dir(ticket_id, self.out, agent, 1)
+        return name, paths, paths[ticket_id], agent, TicketFolder.at(self.out, agent, 1, ticket_id)
 
     def campaigns(self) -> dict[str, Path]:
         """The measured campaigns, the one with the most results first."""
@@ -202,7 +184,7 @@ class Site:
         rows = []
         for ticket_id, path in sets[current].items():
             ticket = ticket_at(path)
-            states = {agent: self.state(ticket_dir(ticket_id, self.out, agent, 1)) for agent in pages.AGENTS}
+            states = {agent: self.state(TicketFolder.at(self.out, agent, 1, ticket_id)) for agent in pages.AGENTS}
             files = [*ticket.code_files, *(["trace"] if ticket.trace else [])]
             rows.append({"id": ticket_id, "subject": ticket.subject, "files": files, "states": {a: s for a, s in states.items() if s != "new"}})
         return HTMLResponse(pages.tickets_page(list(sets), current, rows))
@@ -214,19 +196,15 @@ class Site:
         """One Ticket. After a refused Decision, the page comes back with the reason and the text that was typed."""
         name, paths, path, agent, folder = self.asked(request)
         sent, state, job = ticket_at(path), self.state(folder), self.jobs.get(folder)
-        ticket = with_earlier_files(sent, folder, serializer())  # the code that the Agent reads
-        events = read_events(folder) if state != "new" else []
-        records = (read_json(folder / "problems.json") or []) if state in ("waiting", "decided") else []
-        outputs = {
-            "events": events, "records": records, "review": read_json(folder / "netiquette_review.json"), "decision": read_json(folder / "decision.json"),
-            "proposal": read_text(folder / "proposal.md"), "draft": read_text(folder / "draft.md"), "rejection": read_text(folder / "rejection.md"),
-        }  # fmt: skip
+        ticket = with_earlier_files(sent, folder.path, serializer())  # the code that the Agent reads
+        events = folder.events() if state != "new" else []
+        contents = folder.read() if state not in ("new", "running") else Contents(status="new")  # a running Agent may be writing a file
         crash = str(job.exception()) if job and job.done() and job.exception() else ""
         address = ("tickets", name, path.stem)
 
         original = original_id(path.stem)
         warning = ""
-        if original and not (folder.with_name(original) / "draft.md").exists():
+        if original and original not in [f.ticket_id for f in folder.earlier()]:
             first = f'<a href="{pages.link("tickets", name, original, agent=agent)}">{original}</a>'
             warning = f'<p class="alert">{pages.icon("partial")}<span>Réouverture : traite et valide d\'abord {first} avec le même agent</span></p>'
 
@@ -248,18 +226,18 @@ class Site:
             pages.head_html([("Tickets", "/"), (pages.SETS[name], f"/?jeu={name}"), (path.stem, "")], ticket.subject, f"{path.stem}, de {ticket.sender}", before, following)
             + warning
             + pages.agent_html(agent, now, controls, below, bool(original))
-            + f'<div class="split">{pages.sent_html(ticket, records, agent, earlier=ticket != sent)}'
-            + pages.work_html(ticket, agent, state, outputs, pages.link(*address, "decision", agent=agent), crash, typed, error)
+            + f'<div class="split">{pages.sent_html(ticket, contents.problems, agent, earlier=ticket != sent)}'
+            + pages.work_html(ticket, agent, state, contents, events, pages.link(*address, "decision", agent=agent), crash, typed, error)
             + "</div>"
             + (pages.journal_html(events, self.cost(folder, events), state in ("rejected", "stopped")) if state != "new" else "")
         )
         return HTMLResponse(pages.layout(path.stem, body, "Tickets"), status_code=422 if error else 200)
 
-    def cost(self, folder: Path, events: list[dict]) -> str:
+    def cost(self, folder: TicketFolder, events: list[dict]) -> str:
         ids = {e["call_id"] for e in events if e["call_id"]}
         calls = [c for c in read_costs(self.out) if c["call_id"] in ids]
         tokens, seconds = sum(int(c["total_tokens"]) for c in calls), sum(int(c["latency_ms"]) for c in calls) / 1000
-        return f"{len(calls)} appels au modèle, {tokens} tokens, {pages.duration(seconds)} de calcul, fichiers dans {folder}"
+        return f"{len(calls)} appels au modèle, {tokens} tokens, {pages.duration(seconds)} de calcul, fichiers dans {folder.path}"
 
     def process(self, request: Request) -> Response:
         name, _, path, agent, folder = self.asked(request)
@@ -282,7 +260,7 @@ class Site:
             if self.is_busy(folder):
                 raise ValueError("ce Ticket est en cours de traitement")
             if action == "send":
-                decision = Decision(action="approve") if typed == read_text(folder / "proposal.md") else Decision(action="edit", message=typed or "")
+                decision = Decision(action="approve") if typed == folder.read().proposal else Decision(action="edit", message=typed or "")
             elif action == "reject":
                 decision = Decision(action="reject", comment=form.get("comment", ""))
             elif action == "treat_side":
@@ -306,7 +284,7 @@ class Site:
             shown = None
             while self.is_busy(folder):
                 waiting = not self.jobs[folder].running()
-                events = [] if waiting else read_events(folder)
+                events = [] if waiting else folder.events()
                 active = None if waiting else next_node(folder, agent)
                 if (waiting, len(events), active) != shown:
                     shown = (waiting, len(events), active)
@@ -330,7 +308,7 @@ class Site:
 
     def results_of(self, request: Request) -> Response:
         name, folder, rows = self.campaign(request)
-        opened = {(r["variant"], r["ticket_id"]) for r in rows if (ticket_dir(r["ticket_id"], folder, r["variant"], int(r["run"])) / "observation.json").exists()}
+        opened = {(r["variant"], r["ticket_id"]) for r in rows if TicketFolder.at(folder, r["variant"], int(r["run"]), r["ticket_id"]).observation()}
         figures = [f for f in pages.FIGURES if (folder / "figures" / f"{f}.png").exists()]
         marks = pages.marks_html(rows, ("resultats", *name.split("/")), opened)
         return HTMLResponse(pages.results_page(list(self.campaigns()), name, read_json(folder / "metrics.json"), marks, figures))
@@ -350,13 +328,13 @@ class Site:
         chosen = request.query_params.get("lancer") or next((str(n) for n, ok in runs.items() if not ok), "1")
         if chosen not in map(str, runs):
             raise HTTPException(404)
-        source = ticket_dir(ticket_id, folder, variant, int(chosen))
-        observation = read_json(source / "observation.json")
+        source = TicketFolder.at(folder, variant, int(chosen), ticket_id)
+        observation = source.observation()
         found = self.original(observation, ticket_id) if observation else None
         if not found:
             raise HTTPException(404, "Les sorties de ce lancer ne sont pas sur cette machine, ou le Ticket a changé depuis")
         ticket, truth = found
-        events = read_events(source)
+        events = source.events()
         agent = configuration(variant)
         checks = pages.checks_html(
             truth.problems, match_problems(truth.problems, observation["problems"], observation["draft"] or ""), len(observation["problems"]),

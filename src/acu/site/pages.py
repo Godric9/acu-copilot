@@ -14,11 +14,12 @@ from xml.etree import ElementTree
 
 from acu.campaign import METRICS
 from acu.evaluate import ExpectedProblem
+from acu.folder import Contents, ProblemRecord
 from acu.journal import STATES
 from acu.model import MODEL
 from acu.netiquette import FUZZY_RULES
 from acu.nodes.critique import verdict
-from acu.schemas import Critique, Ticket
+from acu.schemas import Diagnostic, Ticket
 from acu.site.progress import graph_svg, moment, node_of, step_name
 from acu.ticket import failed_tests
 
@@ -104,7 +105,7 @@ def c_lines(code: str) -> list[str]:
     return "".join([*parts, escape(code[end:])]).split("\n")
 
 
-def code_html(code: str, notes: list[dict], truths: list[ExpectedProblem] = (), after: str = "") -> str:
+def code_html(code: str, notes: list[Diagnostic], truths: list[ExpectedProblem] = (), after: str = "") -> str:
     """
     The code with its line numbers, and each Diagnostic written in red under the line it names.
 
@@ -113,12 +114,12 @@ def code_html(code: str, notes: list[dict], truths: list[ExpectedProblem] = (), 
     rows = []
     code = "\n".join(code.splitlines())  # the same lines as numerate(), which the model reads
     for number, line in enumerate(c_lines(code), start=1):
-        here = [d for d in notes if d["line"] == number]
+        here = [d for d in notes if d.line == number]
         expected = [p for p in truths if p.line == number]
         kind = " bug" if here else " truth" if expected else ""
         rows.append(f'<div class="line{kind}" data-after="{after if here else ""}"><i>{number}</i><code>{line}</code></div>')
         rows += [
-            f'<div class="note bug" data-after="{after}"><i></i><p><b>{escape(d["error_type"])}</b> {escape(d["explanation"])}</p></div>' for d in here
+            f'<div class="note bug" data-after="{after}"><i></i><p><b>{escape(d.error_type)}</b> {escape(d.explanation)}</p></div>' for d in here
         ]
         rows += [f'<div class="note truth"><i></i><p><b>Réponse attendue</b> {escape(p.error_type)}, {escape(p.function)}</p></div>' for p in expected]
     return f'<div class="sheet listing" tabindex="0" role="region" aria-label="Code">{"".join(rows)}</div>'
@@ -146,23 +147,23 @@ def tests_html(trace: str) -> str:
     return table + (f'<p class="meta">Tests réussis : {escape(", ".join(passed))}</p>' if passed else "")
 
 
-def is_pinned(diagnostic: dict, ticket: Ticket) -> bool:
+def is_pinned(diagnostic: Diagnostic, ticket: Ticket) -> bool:
     """Whether the line named by the Diagnostic exists in the code of the student."""
-    return 1 <= diagnostic["line"] <= len(ticket.code_files.get(diagnostic["file"], "").splitlines())
+    return 1 <= diagnostic.line <= len(ticket.code_files.get(diagnostic.file, "").splitlines())
 
 
-def sent_html(ticket: Ticket, records: list[dict], configuration: str, earlier: bool = False, truths: list[ExpectedProblem] = ()) -> str:
+def sent_html(ticket: Ticket, records: list[ProblemRecord], configuration: str, earlier: bool = False, truths: list[ExpectedProblem] = ()) -> str:
     """The mail, each file and the trace, one tab each. The tab that shows a bug opens first."""
-    found = [r["diagnostic"] for r in records if r["diagnostic"] and is_pinned(r["diagnostic"], ticket)]
+    found = [r.diagnostic for r in records if r.diagnostic and is_pinned(r.diagnostic, ticket)]
     after = node_of("diagnose", configuration)
     note = '<p class="meta">Mail sans pièce jointe : ce code vient du mail précédent</p>' if earlier else ""
     panels = {"Mail": letter_html(ticket.body)}
     for name, code in ticket.code_files.items():
-        panels[name] = note + code_html(code, [d for d in found if d["file"] == name], [p for p in truths if p.file == name], after)
+        panels[name] = note + code_html(code, [d for d in found if d.file == name], [p for p in truths if p.file == name], after)
     if ticket.trace:
         table = tests_html(ticket.trace)
         panels["Trace"] = f'{table}<details{"" if table else " open"}><summary>Trace complète</summary><pre class="sheet">{escape(ticket.trace)}</pre></details>'
-    opened = next((d["file"] for d in found), next((p.file for p in truths if p.file in ticket.code_files), "Mail"))
+    opened = next((d.file for d in found), next((p.file for p in truths if p.file in ticket.code_files), "Mail"))
     tabs = "".join(
         f'<input type="radio" name="sent" id="sent-{i}"{" checked" if name == opened else ""}><label for="sent-{i}">{escape(name)}</label>'
         f'<div class="panel">{html}</div>'
@@ -174,25 +175,20 @@ def sent_html(ticket: Ticket, records: list[dict], configuration: str, earlier: 
 # --- what the Agent did ----------------------------------------------------
 
 
-def is_waiting(record: dict) -> bool:
-    """The same rule as ReopenedProblem.is_waiting, on a line of problems.json."""
-    return record.get("origin", 1) is None and not record["treat"] and record["category"] in ("code", "trace")
-
-
-def problem_html(number: int, record: dict, ticket: Ticket, configuration: str) -> str:
-    test = f", {record['failed_test']}" if record["failed_test"] else ""
-    parts = [f"<h3>Problème {number} : {escape(CATEGORIES[record['category']].lower() + test)}</h3><p>{escape(record['summary'])}</p>"]
-    if is_waiting(record):
+def problem_html(number: int, record: ProblemRecord, ticket: Ticket, configuration: str) -> str:
+    p = record.problem
+    test = f", {p.failed_test}" if p.failed_test else ""
+    parts = [f"<h3>Problème {number} : {escape(CATEGORIES[p.category].lower() + test)}</h3><p>{escape(p.summary)}</p>"]
+    if p.is_waiting():
         parts.append("<p>Problème annexe, sans lien avec le Ticket d'origine : il n'est pas traité</p>")
-    elif record.get("origin"):
-        parts.append(f"<p>Suite du problème {record['origin']} du Ticket d'origine</p>")
-    if d := record["diagnostic"]:
-        said = f'<p class="where">{escape(d["file"])}, ligne {d["line"]}, {escape(d["function"])}</p>'
+    elif origin := getattr(p, "origin", None):
+        parts.append(f"<p>Suite du problème {origin} du Ticket d'origine</p>")
+    if d := record.diagnostic:
+        said = f'<p class="where">{escape(d.file)}, ligne {d.line}, {escape(d.function)}</p>'
         if not is_pinned(d, ticket):  # otherwise the explanation is written in the code
-            said += f"<p>{escape(d['error_type'])} : {escape(d['explanation'])}</p>"
+            said += f"<p>{escape(d.error_type)} : {escape(d.explanation)}</p>"
         parts.append(f'<div data-after="{node_of("diagnose", configuration)}">{said}</div>')
-    if record.get("critique"):
-        critique = Critique(**record["critique"])
+    if critique := record.critique:
         parts.append(f'<p data-after="critique">Critique : {verdict(critique)}. {escape(critique.reason)}</p>')
     return f'<section class="problem" data-after="classify">{"".join(parts)}</section>'
 
@@ -235,9 +231,9 @@ def agents_html(address: tuple[str, ...], current: str) -> str:
     return f'<div class="choose"><nav class="choice" aria-label="Choix de l\'agent">{links}</nav><p>{AGENTS[current]}</p></div>'
 
 
-def decision_html(action: str, proposal: str, records: list[dict], typed: str | None, rejecting: bool) -> str:
+def decision_html(action: str, proposal: str, records: list[ProblemRecord], typed: str | None, rejecting: bool) -> str:
     """The Draft, editable, and the choices of the Assistant."""
-    side = '<button name="action" value="treat_side">Traiter le Problème annexe</button>' if any(map(is_waiting, records)) else ""
+    side = '<button name="action" value="treat_side">Traiter le Problème annexe</button>' if any(r.problem.is_waiting() for r in records) else ""
     return (
         f'<form class="decision" method="post" action="{action}" data-after="draft"><label for="message">Brouillon, modifiable avant l\'envoi</label>'
         f'<textarea id="message" name="message" rows="7" data-proposal="{escape(proposal)}">\n{escape(proposal if typed is None else typed)}</textarea>'
@@ -249,9 +245,11 @@ def decision_html(action: str, proposal: str, records: list[dict], typed: str | 
     )
 
 
-def work_html(ticket: Ticket, configuration: str, state: str, outputs: dict, action: str, crash: str = "", typed: str | None = None, error: str = "") -> str:
-    """What the Agent found and answered, and what the Assistant has to do now. <outputs> holds the files of the Ticket."""
-    events, records = outputs["events"], outputs["records"]
+def work_html(
+    ticket: Ticket, configuration: str, state: str, contents: Contents, events: list[dict], action: str, crash: str = "", typed: str | None = None, error: str = ""
+) -> str:  # fmt: skip
+    """What the Agent found and answered, and what the Assistant has to do now. <contents> is the Dossier du Ticket."""
+    records = contents.problems
     parts = []
     if crash:
         parts.append(f'<p class="alert error" role="alert">{icon("error")}Le traitement s\'est arrêté : {escape(crash)}</p>')
@@ -264,23 +262,22 @@ def work_html(ticket: Ticket, configuration: str, state: str, outputs: dict, act
     if state == "stopped" and not crash:
         parts.append(f'<p class="alert">{icon("partial")}Le traitement s\'est interrompu avant le Brouillon</p>')
     if state == "rejected":
-        parts.append(f'<p class="alert">{icon("error")}Rejet nétiquette : aucun appel au modèle, l\'élève doit renvoyer son Ticket</p>{letter_html(outputs["rejection"])}')
+        parts.append(f'<p class="alert">{icon("error")}Rejet nétiquette : aucun appel au modèle, l\'élève doit renvoyer son Ticket</p>{letter_html(contents.rejection)}')
     if state in ("waiting", "decided"):
         parts += [
             f'<p class="alert">{icon("partial")}{escape(e["summary"].capitalize())}</p>' for e in events if e["step"] == "prepare" and e["status"] == "partial"
         ]
-        review = outputs["review"]
         parts += [
-            f'<p class="rule">Nétiquette à relire, {escape(f["rule"])} : {escape(FUZZY_RULES[f["rule"]])}<br>{escape(f["reason"])}</p>'
-            for f in (review["failures"] if review else [])
+            f'<p class="rule">Nétiquette à relire, {escape(f.rule)} : {escape(FUZZY_RULES[f.rule])}<br>{escape(f.reason)}</p>'
+            for f in (contents.review.failures if contents.review else [])
         ]
         parts += [problem_html(number, record, ticket, configuration) for number, record in enumerate(records, start=1)]
     if state == "waiting":
-        parts.append(decision_html(action, outputs["proposal"], records, typed, rejecting=bool(error) and typed is None))
-    if state == "decided" and outputs["decision"]["action"] == "reject":
-        parts.append(f'<p class="alert">{icon("error")}Brouillon rejeté, rien à envoyer. Raison : {escape(outputs["decision"]["comment"])}</p>')
+        parts.append(decision_html(action, contents.proposal, records, typed, rejecting=bool(error) and typed is None))
+    if state == "decided" and contents.decision.action == "reject":
+        parts.append(f'<p class="alert">{icon("error")}Brouillon rejeté, rien à envoyer. Raison : {escape(contents.decision.comment or "")}</p>')
     elif state == "decided":
-        parts.append(f'<div data-after="draft"><p class="alert">{icon("ok")}Réponse validée, prête à envoyer</p>{letter_html(outputs["draft"])}</div>')
+        parts.append(f'<div data-after="draft"><p class="alert">{icon("ok")}Réponse validée, prête à envoyer</p>{letter_html(contents.draft)}</div>')
     return f'<section class="work"><h2>Ce que l\'agent a fait</h2>{"".join(parts)}</section>'
 
 
@@ -434,7 +431,7 @@ def outcome_page(
     controls = f'<div class="choose"><nav class="choice" aria-label="Lancer">{links}</nav></div>'
     now = moments[-1] if moments else moment([], configuration, None)
     band = agent_html(configuration, now, controls, player_html(moments) if moments else "", "-R" in ticket.id)
-    records = observation["problems"]
+    records = [ProblemRecord.from_line(line) for line in observation["problems"]]
     parts = "".join(problem_html(number, record, ticket, configuration) for number, record in enumerate(records, start=1))
     reply = f'<div data-after="draft">{letter_html(observation["draft"])}</div>' if observation["draft"] else ""
     crash = f'<p class="alert error">{icon("error")}Panne : {escape(observation["error"])}</p>' if observation["error"] else ""
