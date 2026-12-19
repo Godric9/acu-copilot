@@ -1,0 +1,7 @@
+variant,run,ticket_id,success,categories_ok,tests_found,tests_expected,bugs_found,bugs_expected,error_types_found,error_types_expected,leaks_expected,leaks_found,failed,latency_s,compute_s,tokens,calls,model_steps,plan,plan_source,plans_refused,tools,recalled,revisions,refused,review,error
+planner-tri,1,T-001,True,True,1,1,1,1,0,1,1,0,False,127.9,127.306,10453,7,7,compile_code 1 ; diagnose 1,model,1,compile_code ok,,0,0,,
+planner-tri,1,T-001-R1,False,False,1,1,1,1,0,1,1,0,False,90.965,90.153,12683,8,8,compile_code 1 ; run_tests 1 ; diagnose 1,model,0,compile_code ok ; run_test ok,,0,0,,
+planner-tri,1,T-213,True,True,1,1,1,1,1,1,1,0,False,98.597,98.154,12102,9,9,compile_code 1 ; diagnose 1,model,1,compile_code ok,,2,0,,
+planner-tri,1,T-213-R1,True,True,0,0,0,0,0,0,0,0,False,14.202,14.0,2977,2,2,,code,0,,,0,0,F01,
+planner-tri,1,T-272,True,True,0,0,1,1,1,1,1,0,False,111.053,110.731,10174,6,6,compile_code 1 ; diagnose 1,model,0,compile_code ok,,0,0,,
+planner-tri,1,T-272-R1,True,True,0,0,1,1,1,1,1,0,False,193.239,192.782,12477,6,6,compile_code 1 ; diagnose 1,model,0,compile_code ok,,0,0,,

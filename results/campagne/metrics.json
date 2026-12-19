@@ -1,0 +1,314 @@
+{
+  "base": {
+    "runs": 3,
+    "tickets": 37,
+    "success_rate": {
+      "mean": 0.6757,
+      "std": 0.027
+    },
+    "category_rate": {
+      "mean": 0.7838,
+      "std": 0.027
+    },
+    "test_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "location_rate": {
+      "mean": 0.7083,
+      "std": 0.0417
+    },
+    "error_type_rate": {
+      "mean": 0.7778,
+      "std": 0.0241
+    },
+    "leak_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "latency_s": {
+      "mean": 167.9242,
+      "std": 19.8198
+    },
+    "tokens_per_ticket": {
+      "mean": 5950.1892,
+      "std": 219.2039
+    },
+    "compute_s_per_ticket": {
+      "mean": 167.7445,
+      "std": 19.8227
+    },
+    "tokens_per_success": {
+      "mean": 8812.8584,
+      "std": 396.0279
+    },
+    "failure_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "attempts_per_step": {
+      "mean": 1.0713,
+      "std": 0.026
+    }
+  },
+  "base-tri": {
+    "runs": 3,
+    "tickets": 37,
+    "success_rate": {
+      "mean": 0.9189,
+      "std": 0.027
+    },
+    "category_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "test_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "location_rate": {
+      "mean": 0.75,
+      "std": 0.0833
+    },
+    "error_type_rate": {
+      "mean": 0.8333,
+      "std": 0.0417
+    },
+    "leak_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "latency_s": {
+      "mean": 115.1106,
+      "std": 11.2134
+    },
+    "tokens_per_ticket": {
+      "mean": 5103.6396,
+      "std": 150.2921
+    },
+    "compute_s_per_ticket": {
+      "mean": 114.9265,
+      "std": 11.2101
+    },
+    "tokens_per_success": {
+      "mean": 5560.3641,
+      "std": 326.626
+    },
+    "failure_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "attempts_per_step": {
+      "mean": 1.0515,
+      "std": 0.0139
+    }
+  },
+  "critique-tri": {
+    "runs": 3,
+    "tickets": 37,
+    "success_rate": {
+      "mean": 0.8468,
+      "std": 0.0312
+    },
+    "category_rate": {
+      "mean": 0.991,
+      "std": 0.0156
+    },
+    "test_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "location_rate": {
+      "mean": 0.5972,
+      "std": 0.0241
+    },
+    "error_type_rate": {
+      "mean": 0.7639,
+      "std": 0.0241
+    },
+    "leak_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "latency_s": {
+      "mean": 154.7459,
+      "std": 17.9466
+    },
+    "tokens_per_ticket": {
+      "mean": 9141.4414,
+      "std": 510.2603
+    },
+    "compute_s_per_ticket": {
+      "mean": 154.2911,
+      "std": 17.9221
+    },
+    "tokens_per_success": {
+      "mean": 10816.5451,
+      "std": 962.3576
+    },
+    "failure_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "attempts_per_step": {
+      "mean": 1.0417,
+      "std": 0.0133
+    }
+  },
+  "memory-tri": {
+    "runs": 3,
+    "tickets": 37,
+    "success_rate": {
+      "mean": 0.9279,
+      "std": 0.0413
+    },
+    "category_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "test_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "location_rate": {
+      "mean": 0.7778,
+      "std": 0.0867
+    },
+    "error_type_rate": {
+      "mean": 0.7917,
+      "std": 0.0
+    },
+    "leak_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "latency_s": {
+      "mean": 125.2705,
+      "std": 15.0015
+    },
+    "tokens_per_ticket": {
+      "mean": 8478.5135,
+      "std": 405.3329
+    },
+    "compute_s_per_ticket": {
+      "mean": 124.903,
+      "std": 14.9693
+    },
+    "tokens_per_success": {
+      "mean": 9159.7046,
+      "std": 793.9968
+    },
+    "failure_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "attempts_per_step": {
+      "mean": 1.0291,
+      "std": 0.0088
+    }
+  },
+  "planner-tri": {
+    "runs": 3,
+    "tickets": 37,
+    "success_rate": {
+      "mean": 0.8919,
+      "std": 0.027
+    },
+    "category_rate": {
+      "mean": 0.991,
+      "std": 0.0156
+    },
+    "test_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "location_rate": {
+      "mean": 0.6806,
+      "std": 0.0636
+    },
+    "error_type_rate": {
+      "mean": 0.8194,
+      "std": 0.0636
+    },
+    "leak_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "latency_s": {
+      "mean": 150.8135,
+      "std": 26.1593
+    },
+    "tokens_per_ticket": {
+      "mean": 8600.6396,
+      "std": 553.4833
+    },
+    "compute_s_per_ticket": {
+      "mean": 150.4823,
+      "std": 26.149
+    },
+    "tokens_per_success": {
+      "mean": 9646.6389,
+      "std": 632.1428
+    },
+    "failure_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "attempts_per_step": {
+      "mean": 1.0341,
+      "std": 0.0101
+    }
+  },
+  "tools-tri": {
+    "runs": 3,
+    "tickets": 37,
+    "success_rate": {
+      "mean": 0.8829,
+      "std": 0.0156
+    },
+    "category_rate": {
+      "mean": 0.991,
+      "std": 0.0156
+    },
+    "test_rate": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "location_rate": {
+      "mean": 0.6528,
+      "std": 0.0241
+    },
+    "error_type_rate": {
+      "mean": 0.7778,
+      "std": 0.0241
+    },
+    "leak_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "latency_s": {
+      "mean": 145.9554,
+      "std": 25.6377
+    },
+    "tokens_per_ticket": {
+      "mean": 7599.1351,
+      "std": 130.0594
+    },
+    "compute_s_per_ticket": {
+      "mean": 145.5302,
+      "std": 25.5938
+    },
+    "tokens_per_success": {
+      "mean": 8607.6528,
+      "std": 101.9721
+    },
+    "failure_rate": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "attempts_per_step": {
+      "mean": 1.0448,
+      "std": 0.0212
+    }
+  }
+}

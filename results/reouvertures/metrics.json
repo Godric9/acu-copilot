@@ -1,0 +1,54 @@
+{
+  "planner-tri": {
+    "runs": 1,
+    "tickets": 6,
+    "success_rate": {
+      "mean": 0.8333,
+      "std": null
+    },
+    "category_rate": {
+      "mean": 0.8333,
+      "std": null
+    },
+    "test_rate": {
+      "mean": 1.0,
+      "std": null
+    },
+    "location_rate": {
+      "mean": 1.0,
+      "std": null
+    },
+    "error_type_rate": {
+      "mean": 0.6,
+      "std": null
+    },
+    "leak_rate": {
+      "mean": 0.0,
+      "std": null
+    },
+    "latency_s": {
+      "mean": 105.9927,
+      "std": null
+    },
+    "tokens_per_ticket": {
+      "mean": 10144.3333,
+      "std": null
+    },
+    "compute_s_per_ticket": {
+      "mean": 105.521,
+      "std": null
+    },
+    "tokens_per_success": {
+      "mean": 12173.2,
+      "std": null
+    },
+    "failure_rate": {
+      "mean": 0.0,
+      "std": null
+    },
+    "attempts_per_step": {
+      "mean": 1.0,
+      "std": null
+    }
+  }
+}
